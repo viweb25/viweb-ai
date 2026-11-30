@@ -89,3 +89,20 @@ class TrainedModelPreview(Protocol):
         self, org_id: UUID, job_id: UUID, image: bytes, confidence: float
     ) -> bytes:
         """Return the inference service's JSON detections."""
+
+
+class DefectCheckEngine(Protocol):
+    """The inference service's one-photo defect check (learns a good part, finds changes)."""
+
+    async def teach_defect_check(
+        self, org_id: UUID, model_id: UUID, image: bytes, media_type: str, areas: list[JsonObject]
+    ) -> bytes:
+        """Teach from one good photo; return the model info JSON."""
+
+    async def defect_check_info(self, org_id: UUID, model_id: UUID) -> bytes | None:
+        """Return the model info JSON, or None when nothing was taught yet."""
+
+    async def inspect_defects(
+        self, org_id: UUID, model_id: UUID, image: bytes, sensitivity: float
+    ) -> bytes:
+        """Return the inspection JSON (decision, areas, defects, heatmap)."""

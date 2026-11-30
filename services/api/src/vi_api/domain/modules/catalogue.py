@@ -39,6 +39,7 @@ MODULES: tuple[Module, ...] = (
         icon="target",
         status="available",
         sections=[
+            ModuleSection("teach", "Teach from one photo", "bolt"),
             ModuleSection("guide", "Getting started", "help"),
             ModuleSection("projects", "Projects", "grid"),
             ModuleSection("programs", "Inspection programs", "layers"),

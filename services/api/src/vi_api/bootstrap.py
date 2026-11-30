@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 
 from vi_api.interfaces.http.controllers.auth import router as auth_router
 from vi_api.interfaces.http.controllers.catalogue import router as catalogue_router
+from vi_api.interfaces.http.controllers.defect_check import router as defect_check_router
 from vi_api.interfaces.http.controllers.demo_examples import router as demo_examples_router
 from vi_api.interfaces.http.controllers.health import router as health_router
 from vi_api.interfaces.http.controllers.inspection import router as inspection_router
@@ -34,6 +35,7 @@ for router in (
     inspection_router,
     training_datasets_router,
     training_jobs_router,
+    defect_check_router,
     workspaces_router,
     modules_router,
     programs_router,
