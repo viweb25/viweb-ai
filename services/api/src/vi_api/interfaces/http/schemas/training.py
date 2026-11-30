@@ -82,6 +82,25 @@ class SavedRevision(BaseModel):
     revision: int
 
 
+class OneShotOptions(BaseModel):
+    """Generate a training set from one (or a few) labelled photos.
+
+    The worker turns each labelled photo into many new framings, puts the cut-out
+    parts on other backgrounds and adds empty-station negatives.
+    """
+
+    model_config = ConfigDict(extra="forbid")
+    samples: int = Field(default=300, ge=20, le=3000)
+    validation_samples: int = Field(default=60, ge=10, le=600)
+    max_side: int = Field(default=960, ge=256, le=2048)
+    max_rotation: float = Field(default=15, ge=0, le=180)
+    flip_horizontal: bool = True
+    flip_vertical: bool = False
+    backgrounds: bool = Field(
+        default=True, description="Also train on parts placed over other backgrounds."
+    )
+
+
 class TrainingOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
     version_name: str = Field(default="", max_length=80)
@@ -127,6 +146,7 @@ class TrainingOptions(BaseModel):
     erasing: float = Field(default=0.4, ge=0, le=0.9)
     iou: float = Field(default=0.7, ge=0.1, le=0.95)
     max_det: int = Field(default=300, ge=1, le=1000)
+    one_shot: OneShotOptions | None = None
 
     @model_validator(mode="after")
     def validate_split(self):
