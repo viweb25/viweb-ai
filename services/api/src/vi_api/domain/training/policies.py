@@ -13,6 +13,8 @@ PHOTO_MEDIA_TYPES = frozenset({"image/jpeg", "image/png"})
 MIN_TRAINING_PHOTOS = 4
 MIN_PHOTOS_WITH_PARTS = 2
 MIN_PHOTOS_PER_LABEL = 2
+# One-shot training generates its own variations, so one labelled photo is enough.
+ONE_SHOT_MAX_PHOTOS = 20
 LABEL_AGREEMENT = 0.45
 LABEL_AGREEMENT_MARGIN = 0.20
 NESTED_CONTAINMENT = 0.70
@@ -83,8 +85,16 @@ def build_snapshot(
                 for box in photo["boxes"]
                 if all(abs(box["start"][axis] - box["end"][axis]) >= minimum for axis in ("x", "y"))
             ]
+    one_shot = bool(options and options.get("one_shot"))
     with_parts = sum(bool(photo["boxes"]) for photo in unique.values())
-    if len(unique) < MIN_TRAINING_PHOTOS or with_parts < MIN_PHOTOS_WITH_PARTS:
+    if one_shot:
+        if with_parts < 1:
+            raise InvalidInput("Draw a box around the part on the photo before training.")
+        if len(unique) > ONE_SHOT_MAX_PHOTOS:
+            raise InvalidInput(
+                f"Quick training uses up to {ONE_SHOT_MAX_PHOTOS} photos. Use standard training."
+            )
+    elif len(unique) < MIN_TRAINING_PHOTOS or with_parts < MIN_PHOTOS_WITH_PARTS:
         raise InvalidInput("Add at least four different photos, with the part in two.")
     coverage = Counter(
         label
@@ -93,7 +103,7 @@ def build_snapshot(
     )
     if source.classes and set(source.classes) != set(coverage):
         raise InvalidInput("Label examples of each project class before training.")
-    if min(coverage.values()) < MIN_PHOTOS_PER_LABEL:
+    if not one_shot and min(coverage.values()) < MIN_PHOTOS_PER_LABEL:
         raise InvalidInput("Include each part label in at least two different photos.")
     return {
         "org_id": str(org_id),

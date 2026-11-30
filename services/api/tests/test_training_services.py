@@ -189,6 +189,25 @@ def test_snapshot_rules():
         policies.build_snapshot(ORG, source, good, small)
 
 
+def test_one_shot_snapshot_accepts_a_single_labelled_photo():
+    source = TrainingSource(part_name="Cap", revision=1, classes=[])
+    one_shot = {"one_shot": {"samples": 300}}
+    single = [photo_row("1" * 64, [box(), box(x=0.5)])]
+    snapshot = policies.build_snapshot(ORG, source, single, one_shot)
+    assert len(snapshot["photos"]) == 1 and snapshot["options"] == one_shot
+
+    with pytest.raises(InvalidInput, match="Draw a box"):
+        policies.build_snapshot(ORG, source, [photo_row("1" * 64, [])], one_shot)
+    with pytest.raises(InvalidInput, match="each project class"):
+        policies.build_snapshot(ORG, replace(source, classes=["Cap", "Lid"]), single, one_shot)
+    many = [photo_row(f"{index:064x}", [box()]) for index in range(21)]
+    with pytest.raises(InvalidInput, match="up to 20 photos"):
+        policies.build_snapshot(ORG, source, many, one_shot)
+    # Without one_shot the normal minimums still apply.
+    with pytest.raises(InvalidInput, match="at least four"):
+        policies.build_snapshot(ORG, source, single, {"one_shot": None})
+
+
 class FakeJobs:
     def __init__(self, created=True, snapshot=None):
         self.created = created
@@ -304,3 +323,22 @@ def test_http_start_training_returns_job(client, monkeypatch):
     assert response.json()["status"] == "queued"
     assert response.json()["options"]["version_name"] == "v2"
     assert response.headers["X-Request-ID"] == "trace-1"
+
+
+def test_http_validates_one_shot_options(client, monkeypatch):
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_training_job_service,
+        lambda: TrainingJobService(FakeJobs(), FakeFiles(), FakePreview()),
+    )
+    url = f"/api/v1/organisations/{ORG}/training-datasets/{uuid4()}/jobs"
+    headers = {"Origin": ORIGIN}
+    accepted = client.post(
+        url, headers=headers, json={"revision": 2, "options": {"one_shot": {"samples": 400}}}
+    )
+    assert accepted.status_code == 202
+    assert accepted.json()["options"]["one_shot"]["samples"] == 400
+    for bad in ({"samples": 5}, {"colour": True}):
+        body = {"revision": 2, "options": {"one_shot": bad}}
+        rejected = client.post(url, headers=headers, json=body)
+        assert rejected.status_code == 422
