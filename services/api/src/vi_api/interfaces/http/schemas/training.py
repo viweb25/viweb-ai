@@ -90,8 +90,8 @@ class OneShotOptions(BaseModel):
     """
 
     model_config = ConfigDict(extra="forbid")
-    samples: int = Field(default=300, ge=20, le=3000)
-    validation_samples: int = Field(default=60, ge=10, le=600)
+    samples: int = Field(default=300, ge=20, le=10000)
+    validation_samples: int = Field(default=60, ge=10, le=1000)
     max_side: int = Field(default=960, ge=256, le=2048)
     max_rotation: float = Field(default=15, ge=0, le=180)
     flip_horizontal: bool = True

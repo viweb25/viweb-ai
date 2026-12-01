@@ -5,12 +5,14 @@ from fastapi import FastAPI, Request
 
 from vi_api.interfaces.http.controllers.auth import router as auth_router
 from vi_api.interfaces.http.controllers.catalogue import router as catalogue_router
+from vi_api.interfaces.http.controllers.defect_check import router as defect_check_router
 from vi_api.interfaces.http.controllers.demo_examples import router as demo_examples_router
 from vi_api.interfaces.http.controllers.health import router as health_router
 from vi_api.interfaces.http.controllers.inspection import router as inspection_router
 from vi_api.interfaces.http.controllers.inspection_programs import router as programs_router
 from vi_api.interfaces.http.controllers.inspection_runs import router as runs_router
 from vi_api.interfaces.http.controllers.modules import router as modules_router
+from vi_api.interfaces.http.controllers.part_suggestions import router as part_suggestions_router
 from vi_api.interfaces.http.controllers.training_datasets import router as training_datasets_router
 from vi_api.interfaces.http.controllers.training_jobs import router as training_jobs_router
 from vi_api.interfaces.http.controllers.workspaces import router as workspaces_router
@@ -34,6 +36,8 @@ for router in (
     inspection_router,
     training_datasets_router,
     training_jobs_router,
+    defect_check_router,
+    part_suggestions_router,
     workspaces_router,
     modules_router,
     programs_router,

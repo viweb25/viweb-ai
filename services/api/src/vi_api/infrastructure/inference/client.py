@@ -1,15 +1,17 @@
 """HTTP client for the private inference service."""
 
+import json
 from uuid import UUID
 
 import httpx
 
-from vi_api.domain.errors import InvalidInput, Unavailable
+from vi_api.domain.errors import InvalidInput, NotFound, Unavailable
 from vi_api.domain.inspection.ports import Engine, InspectionResult
 
 INSPECT_TIMEOUT = 95
 MODEL_INFO_TIMEOUT = 30
 PREVIEW_TIMEOUT = 60
+TEACH_TIMEOUT = 300
 JPEG = {"Content-Type": "image/jpeg"}
 
 
@@ -67,3 +69,87 @@ class HttpInferenceClient:
         except httpx.HTTPError as exc:
             raise unavailable from exc
         return result.content
+
+    async def suggest_parts(self, image: bytes, media_type: str) -> bytes:
+        """Boxes for every separate part on the photo, grouped by look."""
+        unavailable = Unavailable(
+            "Part suggestions are unavailable", "part_suggestions_unavailable"
+        )
+        try:
+            async with httpx.AsyncClient(timeout=PREVIEW_TIMEOUT, trust_env=False) as client:
+                result = await client.post(
+                    f"{self.base_url}/api/v1/part-proposals",
+                    content=image,
+                    headers={"Content-Type": media_type},
+                )
+        except httpx.HTTPError as exc:
+            raise unavailable from exc
+        if result.status_code == 422:
+            raise InvalidInput("The photo could not be read", "unreadable_photo")
+        if result.status_code != 200:
+            raise unavailable
+        return result.content
+
+    # ---- one-photo defect check -------------------------------------------------
+
+    def _defect_url(self, org_id: UUID, model_id: UUID) -> str:
+        return f"{self.base_url}/api/v1/defect-models/{org_id}/{model_id}"
+
+    async def teach_defect_check(
+        self, org_id: UUID, model_id: UUID, image: bytes, media_type: str, areas: list[dict]
+    ) -> bytes:
+        try:
+            async with httpx.AsyncClient(timeout=TEACH_TIMEOUT, trust_env=False) as client:
+                result = await client.put(
+                    self._defect_url(org_id, model_id),
+                    params={"areas": json.dumps(areas)},
+                    content=image,
+                    headers={"Content-Type": media_type},
+                )
+        except httpx.HTTPError as exc:
+            raise defect_check_unavailable() from exc
+        return defect_check_content(result)
+
+    async def defect_check_info(self, org_id: UUID, model_id: UUID) -> bytes | None:
+        try:
+            async with httpx.AsyncClient(timeout=MODEL_INFO_TIMEOUT, trust_env=False) as client:
+                result = await client.get(self._defect_url(org_id, model_id))
+        except httpx.HTTPError as exc:
+            raise defect_check_unavailable() from exc
+        if result.status_code == 404:
+            return None
+        return defect_check_content(result)
+
+    async def inspect_defects(
+        self, org_id: UUID, model_id: UUID, image: bytes, sensitivity: float
+    ) -> bytes:
+        try:
+            async with httpx.AsyncClient(timeout=PREVIEW_TIMEOUT, trust_env=False) as client:
+                result = await client.post(
+                    f"{self._defect_url(org_id, model_id)}/inspect",
+                    params={"sensitivity": sensitivity},
+                    content=image,
+                    headers=JPEG,
+                )
+        except httpx.HTTPError as exc:
+            raise defect_check_unavailable() from exc
+        if result.status_code == 404:
+            raise NotFound("Teach the defect check first.", "defect_check_missing")
+        return defect_check_content(result)
+
+
+def defect_check_unavailable() -> Unavailable:
+    return Unavailable("The defect check is unavailable", "defect_check_unavailable")
+
+
+def defect_check_content(result: httpx.Response) -> bytes:
+    if result.status_code == 422:
+        try:
+            message = result.json().get("detail") or "The photo could not be checked"
+        except ValueError:
+            message = "The photo could not be checked"
+        raise InvalidInput(str(message), "defect_check_input")
+    if result.status_code != 200:
+        raise defect_check_unavailable()
+    return result.content
+
