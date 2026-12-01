@@ -117,8 +117,8 @@ def test_http_teach_info_and_inspect(client, service):
 
 
 class FakeSuggester:
-    async def suggest_parts(self, image, media_type):
-        return json.dumps({"parts": [], "groups": 0, "sent": media_type}).encode()
+    async def suggest_parts(self, image, media_type, names=None):
+        return json.dumps({"parts": [], "groups": 0, "sent": media_type, "names": names}).encode()
 
 
 def test_part_suggestions_use_the_stored_photo(tmp_path, monkeypatch):
@@ -141,4 +141,12 @@ def test_part_suggestions_use_the_stored_photo(tmp_path, monkeypatch):
                "/part-suggestions")
         response = client.post(url, headers={"Origin": ORIGIN})
         assert response.status_code == 200 and response.json()["groups"] == 0
+        assert response.json()["names"] is None
+        named = client.post(url, headers={"Origin": ORIGIN},
+                            params={"names": [" Circuit   breaker ", "Bolt", " "]})
+        assert named.json()["names"] == ["Circuit breaker", "Bolt"]
+        too_many = client.post(url, headers={"Origin": ORIGIN}, params={"names": ["x"] * 21})
+        assert too_many.status_code == 422
+        too_long = client.post(url, headers={"Origin": ORIGIN}, params={"names": ["x" * 81]})
+        assert too_long.status_code == 422
         assert client.post(url, headers={"Origin": "https://evil.example"}).status_code == 403

@@ -18,6 +18,7 @@ from vi_api.app.inspection.inspection_service import InspectionService
 from vi_api.app.inspection_programs.program_service import ProgramService
 from vi_api.app.inspection_programs.run_service import RunService
 from vi_api.app.modules.list_modules import ListModules
+from vi_api.app.roi.service import RoiService
 from vi_api.app.training.dataset_service import DatasetService
 from vi_api.app.training.defect_check_service import DefectCheckService
 from vi_api.app.training.job_service import TrainingJobService
@@ -43,6 +44,7 @@ from vi_api.infrastructure.repository.inspection_programs import (
     PostgresProgramRepository,
     PostgresRunRepository,
 )
+from vi_api.infrastructure.repository.roi_configs import PostgresRoiRepository
 from vi_api.infrastructure.repository.training_datasets import PostgresDatasetRepository
 from vi_api.infrastructure.repository.training_jobs import PostgresTrainingJobRepository
 from vi_api.infrastructure.repository.workspaces import PostgresWorkspaceRepository
@@ -156,6 +158,13 @@ def get_part_suggestion_service(
     files: TrainingFiles, inference: InferenceClient
 ) -> PartSuggestionService:
     return PartSuggestionService(PostgresDatasetRepository(Session), files, inference)
+
+
+def get_roi_service(files: TrainingFiles, inference: InferenceClient) -> RoiService:
+    return RoiService(
+        PostgresRoiRepository(Session), PostgresDatasetRepository(Session),
+        PostgresTrainingJobRepository(Session), files, inference, inference,
+    )
 
 
 def get_inspection_service(inference: InferenceClient) -> InspectionService:

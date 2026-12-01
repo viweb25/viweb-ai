@@ -11,6 +11,7 @@ from vi_api.domain.inspection.ports import Engine, InspectionResult
 INSPECT_TIMEOUT = 95
 MODEL_INFO_TIMEOUT = 30
 PREVIEW_TIMEOUT = 60
+SUGGEST_TIMEOUT = 180  # naming parts by text takes ~30 s per photo on CPU
 TEACH_TIMEOUT = 300
 JPEG = {"Content-Type": "image/jpeg"}
 
@@ -70,17 +71,20 @@ class HttpInferenceClient:
             raise unavailable from exc
         return result.content
 
-    async def suggest_parts(self, image: bytes, media_type: str) -> bytes:
-        """Boxes for every separate part on the photo, grouped by look."""
+    async def suggest_parts(
+        self, image: bytes, media_type: str, names: list[str] | None = None
+    ) -> bytes:
+        """Boxes for every separate part on the photo, grouped by look (and named)."""
         unavailable = Unavailable(
             "Part suggestions are unavailable", "part_suggestions_unavailable"
         )
         try:
-            async with httpx.AsyncClient(timeout=PREVIEW_TIMEOUT, trust_env=False) as client:
+            async with httpx.AsyncClient(timeout=SUGGEST_TIMEOUT, trust_env=False) as client:
                 result = await client.post(
                     f"{self.base_url}/api/v1/part-proposals",
                     content=image,
                     headers={"Content-Type": media_type},
+                    params={"names": names} if names else None,
                 )
         except httpx.HTTPError as exc:
             raise unavailable from exc
@@ -89,6 +93,62 @@ class HttpInferenceClient:
         if result.status_code != 200:
             raise unavailable
         return result.content
+
+    # ---- golden reference (ROI Studio) ------------------------------------------
+
+    async def save_roi_reference(
+        self, org_id: UUID, model_id: UUID, image: bytes, media_type: str
+    ) -> dict:
+        unavailable = Unavailable("Golden reference storage unavailable", "roi_unavailable")
+        try:
+            async with httpx.AsyncClient(timeout=PREVIEW_TIMEOUT, trust_env=False) as client:
+                result = await client.put(
+                    f"{self.base_url}/api/v1/roi-references/{org_id}/{model_id}",
+                    content=image,
+                    headers={"Content-Type": media_type},
+                )
+        except httpx.HTTPError as exc:
+            raise unavailable from exc
+        if result.status_code == 422:
+            raise InvalidInput("The reference photo could not be read", "unreadable_photo")
+        if result.status_code != 200:
+            raise unavailable
+        return result.json()
+
+    async def inspect_roi(
+        self,
+        org_id: UUID,
+        model_id: UUID,
+        image: bytes,
+        job_id: UUID | None,
+        sensitivities: list[float] | None,
+        defects: bool,
+    ) -> dict:
+        unavailable = Unavailable("Golden reference inspection unavailable", "roi_unavailable")
+        params: dict[str, str] = {"defects": "true" if defects else "false"}
+        if job_id is not None:
+            params["job_id"] = str(job_id)
+        if sensitivities:
+            params["sensitivities"] = json.dumps(sensitivities)
+        try:
+            async with httpx.AsyncClient(timeout=TEACH_TIMEOUT, trust_env=False) as client:
+                result = await client.post(
+                    f"{self.base_url}/api/v1/roi-references/{org_id}/{model_id}/inspect",
+                    params=params,
+                    content=image,
+                    headers=JPEG,
+                )
+        except httpx.HTTPError as exc:
+            raise unavailable from exc
+        if result.status_code == 404:
+            raise NotFound(
+                "Save the golden reference again, or train the project first.", "roi_model_missing"
+            )
+        if result.status_code == 422:
+            raise InvalidInput("The photo could not be checked", "unreadable_photo")
+        if result.status_code != 200:
+            raise unavailable
+        return result.json()
 
     # ---- one-photo defect check -------------------------------------------------
 

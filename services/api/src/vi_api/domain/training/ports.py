@@ -109,5 +109,9 @@ class DefectCheckEngine(Protocol):
 
 
 class PartSuggester(Protocol):
-    async def suggest_parts(self, image: bytes, media_type: str) -> bytes:
-        """Return the inference service's suggested part boxes as JSON."""
+    async def suggest_parts(
+        self, image: bytes, media_type: str, names: list[str] | None = None
+    ) -> bytes:
+        """Return the inference service's suggested part boxes as JSON.
+
+        With ``names`` the parts matching a name are also found by name and labelled."""
