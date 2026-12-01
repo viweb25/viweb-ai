@@ -16,7 +16,13 @@ class PartSuggestionService:
         self.files = files
         self.suggester = suggester
 
-    async def suggest(self, member: Membership, dataset_id: UUID, photo_id: UUID) -> bytes:
+    async def suggest(
+        self,
+        member: Membership,
+        dataset_id: UUID,
+        photo_id: UUID,
+        names: list[str] | None = None,
+    ) -> bytes:
         photo = await self.datasets.find_photo(member.org_id, dataset_id, photo_id)
         if photo is None:
             raise NotFound("Photo not found", "photo_not_found")
@@ -24,4 +30,4 @@ class PartSuggestionService:
         if path is None:
             raise NotFound("Photo file unavailable", "photo_file_unavailable")
         image = await asyncio.to_thread(path.read_bytes)
-        return await self.suggester.suggest_parts(image, photo.media_type)
+        return await self.suggester.suggest_parts(image, photo.media_type, names or None)

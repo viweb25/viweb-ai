@@ -11,6 +11,7 @@ from vi_api.domain.inspection.ports import Engine, InspectionResult
 INSPECT_TIMEOUT = 95
 MODEL_INFO_TIMEOUT = 30
 PREVIEW_TIMEOUT = 60
+SUGGEST_TIMEOUT = 180  # naming parts by text takes ~30 s per photo on CPU
 TEACH_TIMEOUT = 300
 JPEG = {"Content-Type": "image/jpeg"}
 
@@ -70,17 +71,20 @@ class HttpInferenceClient:
             raise unavailable from exc
         return result.content
 
-    async def suggest_parts(self, image: bytes, media_type: str) -> bytes:
-        """Boxes for every separate part on the photo, grouped by look."""
+    async def suggest_parts(
+        self, image: bytes, media_type: str, names: list[str] | None = None
+    ) -> bytes:
+        """Boxes for every separate part on the photo, grouped by look (and named)."""
         unavailable = Unavailable(
             "Part suggestions are unavailable", "part_suggestions_unavailable"
         )
         try:
-            async with httpx.AsyncClient(timeout=PREVIEW_TIMEOUT, trust_env=False) as client:
+            async with httpx.AsyncClient(timeout=SUGGEST_TIMEOUT, trust_env=False) as client:
                 result = await client.post(
                     f"{self.base_url}/api/v1/part-proposals",
                     content=image,
                     headers={"Content-Type": media_type},
+                    params={"names": names} if names else None,
                 )
         except httpx.HTTPError as exc:
             raise unavailable from exc
