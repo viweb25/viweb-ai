@@ -70,6 +70,26 @@ class HttpInferenceClient:
             raise unavailable from exc
         return result.content
 
+    async def suggest_parts(self, image: bytes, media_type: str) -> bytes:
+        """Boxes for every separate part on the photo, grouped by look."""
+        unavailable = Unavailable(
+            "Part suggestions are unavailable", "part_suggestions_unavailable"
+        )
+        try:
+            async with httpx.AsyncClient(timeout=PREVIEW_TIMEOUT, trust_env=False) as client:
+                result = await client.post(
+                    f"{self.base_url}/api/v1/part-proposals",
+                    content=image,
+                    headers={"Content-Type": media_type},
+                )
+        except httpx.HTTPError as exc:
+            raise unavailable from exc
+        if result.status_code == 422:
+            raise InvalidInput("The photo could not be read", "unreadable_photo")
+        if result.status_code != 200:
+            raise unavailable
+        return result.content
+
     # ---- one-photo defect check -------------------------------------------------
 
     def _defect_url(self, org_id: UUID, model_id: UUID) -> str:
@@ -132,3 +152,4 @@ def defect_check_content(result: httpx.Response) -> bytes:
     if result.status_code != 200:
         raise defect_check_unavailable()
     return result.content
+

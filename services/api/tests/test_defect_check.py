@@ -114,3 +114,31 @@ def test_http_teach_info_and_inspect(client, service):
     empty = {"photo_id": str(PHOTO.id), "areas": []}
     assert client.put(url, headers=headers, json=empty).status_code == 422
     assert json.loads(client.post(f"{url}/inspect", headers=headers, content=b"x").content)["error"]
+
+
+class FakeSuggester:
+    async def suggest_parts(self, image, media_type):
+        return json.dumps({"parts": [], "groups": 0, "sent": media_type}).encode()
+
+
+def test_part_suggestions_use_the_stored_photo(tmp_path, monkeypatch):
+    from vi_api.app.training.part_suggestion_service import PartSuggestionService
+    from vi_api.container import get_part_suggestion_service
+
+    photo = tmp_path / "panel.png"
+    photo.write_bytes(b"png")
+    service = PartSuggestionService(FakeDatasets(), FakeFiles(photo), FakeSuggester())
+    sent = json.loads(asyncio.run(service.suggest(VIEWER, DATASET, PHOTO.id)))["sent"]
+    assert sent == "image/png"
+    with pytest.raises(NotFound):
+        asyncio.run(service.suggest(VIEWER, DATASET, uuid4()))
+
+    user = CurrentUser(uuid4(), "Operator", None, [OPERATOR])
+    monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)
+    monkeypatch.setitem(app.dependency_overrides, get_part_suggestion_service, lambda: service)
+    with TestClient(app, base_url=ORIGIN) as client:
+        url = (f"/api/v1/organisations/{ORG}/training-datasets/{DATASET}/photos/{PHOTO.id}"
+               "/part-suggestions")
+        response = client.post(url, headers={"Origin": ORIGIN})
+        assert response.status_code == 200 and response.json()["groups"] == 0
+        assert client.post(url, headers={"Origin": "https://evil.example"}).status_code == 403

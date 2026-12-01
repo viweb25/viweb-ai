@@ -106,3 +106,8 @@ class DefectCheckEngine(Protocol):
         self, org_id: UUID, model_id: UUID, image: bytes, sensitivity: float
     ) -> bytes:
         """Return the inspection JSON (decision, areas, defects, heatmap)."""
+
+
+class PartSuggester(Protocol):
+    async def suggest_parts(self, image: bytes, media_type: str) -> bytes:
+        """Return the inference service's suggested part boxes as JSON."""

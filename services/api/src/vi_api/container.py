@@ -21,6 +21,7 @@ from vi_api.app.modules.list_modules import ListModules
 from vi_api.app.training.dataset_service import DatasetService
 from vi_api.app.training.defect_check_service import DefectCheckService
 from vi_api.app.training.job_service import TrainingJobService
+from vi_api.app.training.part_suggestion_service import PartSuggestionService
 from vi_api.app.workspaces.workspace_service import WorkspaceService
 from vi_api.config.settings import Settings
 from vi_api.domain.catalogue.repository import CatalogueRepository
@@ -149,6 +150,12 @@ def get_defect_check_service(
     files: TrainingFiles, inference: InferenceClient
 ) -> DefectCheckService:
     return DefectCheckService(PostgresDatasetRepository(Session), files, inference)
+
+
+def get_part_suggestion_service(
+    files: TrainingFiles, inference: InferenceClient
+) -> PartSuggestionService:
+    return PartSuggestionService(PostgresDatasetRepository(Session), files, inference)
 
 
 def get_inspection_service(inference: InferenceClient) -> InspectionService:
