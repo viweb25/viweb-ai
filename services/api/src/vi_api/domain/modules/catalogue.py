@@ -40,6 +40,7 @@ MODULES: tuple[Module, ...] = (
         status="available",
         sections=[
             ModuleSection("teach", "Teach from one photo", "bolt"),
+            ModuleSection("roi", "ROI Studio", "target"),
             ModuleSection("guide", "Getting started", "help"),
             ModuleSection("projects", "Projects", "grid"),
             ModuleSection("programs", "Inspection programs", "layers"),
