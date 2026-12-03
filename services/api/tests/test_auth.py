@@ -198,3 +198,33 @@ def test_invitation_for_new_account_sets_the_password():
     with pytest.raises(Exception) as expired:
         asyncio.run(service.accept("t" * 43, "a brand new password", "1.2.3.4"))
     assert expired.value.code == "not_found" and not isinstance(expired.value, InvalidInput)
+
+
+def test_failed_logins_from_one_source_do_not_lock_out_another():
+    import asyncio
+
+    from vi_api.domain.identity.ports import SignInRateLimited
+
+    password = "the account owner password"
+    hashed = hash_password(password)
+    user_id = uuid4()
+    attempts = {}
+
+    class Repository:
+        async def record_sign_in_attempt(self, bucket):
+            attempts[bucket] = attempts.get(bucket, 0) + 1
+            return attempts[bucket]
+
+        async def get_password_credential(self, email):
+            return (user_id, hashed)
+
+        async def create_session(self, user_id, token_hash, previous_hash=None, *, expected_hash):
+            return True
+
+    sign_in = SignIn(Repository(), ScryptPasswordVerifier())
+    for _ in range(8):
+        with pytest.raises(Exception):
+            asyncio.run(sign_in.execute("victim@example.test", "guess", "6.6.6.6", None))
+    with pytest.raises(SignInRateLimited):
+        asyncio.run(sign_in.execute("victim@example.test", password, "6.6.6.6", None))
+    assert asyncio.run(sign_in.execute("victim@example.test", password, "10.0.0.1", None))
