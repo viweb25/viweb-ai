@@ -282,7 +282,8 @@ class FakeJobs:
         self.snapshot = snapshot
         self.built = None
 
-    async def start(self, org_id, dataset_id, revision, build_snapshot):
+    async def start(self, org_id, dataset_id, revision, build_snapshot, max_active=None):
+        self.max_active = max_active
         source = TrainingSource(part_name="Cap", revision=revision, classes=[])
         rows = [photo_row(str(index) * 64, [box()] if index < 2 else []) for index in range(4)]
         self.built = build_snapshot(source, rows)
@@ -427,3 +428,26 @@ def test_http_save_rejects_unknown_photo_and_box_fields(client, monkeypatch):
     assert saved.status_code == 200
     for bad in ({**photo, "thumbnail": "x" * 100}, {**photo, "boxes": [{**box(), "mask": [1]}]}):
         assert client.put(url, headers=headers, json={**body, "photos": [bad]}).status_code == 422
+
+
+def test_start_passes_the_per_org_training_cap():
+    jobs = FakeJobs()
+    service = TrainingJobService(jobs, FakeFiles(), FakePreview(), max_active=2)
+    run(service.start(OPERATOR, uuid4(), 2, None))
+    assert jobs.max_active == 2
+
+
+def test_http_reports_training_limit(client, monkeypatch):
+    class Busy(FakeJobs):
+        async def start(self, org_id, dataset_id, revision, build_snapshot, max_active=None):
+            raise Conflict("Your workspace already has 2 trainings", "training_limit_reached")
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_training_job_service,
+        lambda: TrainingJobService(Busy(), FakeFiles(), FakePreview(), max_active=2),
+    )
+    url = f"/api/v1/organisations/{ORG}/training-datasets/{uuid4()}/jobs"
+    response = client.post(url, headers={"Origin": ORIGIN}, json={"revision": 2})
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "training_limit_reached"

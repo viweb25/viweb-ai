@@ -64,6 +64,7 @@ services:
       VI_TRAINING_IMAGE_DIR: /var/lib/viweb-demo/training
       VI_TRAINING_RUN_DIR: /var/lib/viweb-training
       VI_ORG_STORAGE_GIB: "${VI_ORG_STORAGE_GIB:-20}"
+      VI_MAX_ACTIVE_TRAININGS: "${VI_MAX_ACTIVE_TRAININGS:-2}"
     volumes:
       - inspection-images:/var/lib/viweb-demo
       - training-runs:/var/lib/viweb-training:ro

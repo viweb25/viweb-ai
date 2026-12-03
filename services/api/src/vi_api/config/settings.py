@@ -10,6 +10,9 @@ class Settings(BaseSettings):
     demo_image_dir: str = Field(default="", validation_alias="VI_DEMO_IMAGE_DIR")
     training_image_dir: str = Field(default="", validation_alias="VI_TRAINING_IMAGE_DIR")
     training_run_dir: str = Field(default="", validation_alias="VI_TRAINING_RUN_DIR")
+    max_active_trainings_per_org: int = Field(
+        default=2, ge=1, validation_alias="VI_MAX_ACTIVE_TRAININGS"
+    )
     org_storage_limit_gib: float = Field(default=20, gt=0, validation_alias="VI_ORG_STORAGE_GIB")
     app_origin: str = "http://127.0.0.1:3000"
     smtp_host: str = ""

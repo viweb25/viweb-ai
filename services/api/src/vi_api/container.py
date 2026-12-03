@@ -145,9 +145,12 @@ def get_dataset_service(files: TrainingFiles, settings: SettingsDependency) -> D
 
 
 def get_training_job_service(
-    files: TrainingFiles, inference: InferenceClient
+    files: TrainingFiles, inference: InferenceClient, settings: SettingsDependency
 ) -> TrainingJobService:
-    return TrainingJobService(PostgresTrainingJobRepository(Session), files, inference)
+    return TrainingJobService(
+        PostgresTrainingJobRepository(Session), files, inference,
+        settings.max_active_trainings_per_org,
+    )
 
 
 def get_defect_check_service(

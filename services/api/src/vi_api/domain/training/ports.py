@@ -43,9 +43,13 @@ class DatasetRepository(Protocol):
 
 class TrainingJobRepository(Protocol):
     async def start(
-        self, org_id: UUID, dataset_id: UUID, revision: int, build_snapshot: SnapshotBuilder
+        self, org_id: UUID, dataset_id: UUID, revision: int, build_snapshot: SnapshotBuilder,
+        max_active: int | None = None,
     ) -> StartedJob:
-        """Lock the dataset, reuse an active job or insert a new one atomically."""
+        """Lock the dataset, reuse an active job or insert a new one atomically.
+
+        Raises Conflict when the organisation already has max_active queued or running jobs.
+        """
 
     async def cancel(self, org_id: UUID, dataset_id: UUID, job_id: UUID) -> bool: ...
 
