@@ -138,8 +138,10 @@ TrainingFiles = Annotated[TrainingFileStore, Depends(get_training_files)]
 InferenceClient = Annotated[HttpInferenceClient, Depends(get_inference_client)]
 
 
-def get_dataset_service(files: TrainingFiles) -> DatasetService:
-    return DatasetService(PostgresDatasetRepository(Session), files)
+def get_dataset_service(files: TrainingFiles, settings: SettingsDependency) -> DatasetService:
+    return DatasetService(
+        PostgresDatasetRepository(Session), files, int(settings.org_storage_limit_gib * 1024**3)
+    )
 
 
 def get_training_job_service(

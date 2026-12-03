@@ -58,6 +58,11 @@ class LocalTrainingFileStore:
 
         await to_thread.run_sync(remove)
 
+    async def org_usage(self, org_id: UUID) -> int:
+        if not self.image_root:
+            return 0
+        return await to_thread.run_sync(_tree_size, self.image_root / str(org_id))
+
     async def read_progress(
         self, org_id: UUID, job_id: UUID, epochs: int | None
     ) -> TrainingProgress:
@@ -109,6 +114,17 @@ def _write_once(path: Path, image: bytes) -> None:
             os.link(temporary.name, path)
         except FileExistsError:
             pass
+
+
+def _tree_size(root: Path) -> int:
+    total = 0
+    for directory, _, names in os.walk(root):
+        for name in names:
+            try:
+                total += os.lstat(os.path.join(directory, name)).st_size
+            except OSError:
+                pass
+    return total
 
 
 def _read_json(path: Path):

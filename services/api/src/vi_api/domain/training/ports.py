@@ -37,6 +37,9 @@ class DatasetRepository(Protocol):
         self, org_id: UUID, dataset_id: UUID, photo_id: UUID
     ) -> PhotoFile | None: ...
 
+    async def accepts_uploads(self, org_id: UUID, dataset_id: UUID) -> bool:
+        """True for an active dataset of this organisation or an unused ID for a new draft."""
+
 
 class TrainingJobRepository(Protocol):
     async def start(
@@ -72,6 +75,9 @@ class TrainingFileStore(Protocol):
     ) -> bool: ...
 
     async def remove_dataset(self, org_id: UUID, dataset_id: UUID, job_ids: list[UUID]) -> None: ...
+
+    async def org_usage(self, org_id: UUID) -> int:
+        """Bytes of photos stored for the organisation."""
 
     async def read_progress(
         self, org_id: UUID, job_id: UUID, epochs: int | None

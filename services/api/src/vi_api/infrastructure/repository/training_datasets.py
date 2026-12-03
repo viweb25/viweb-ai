@@ -171,6 +171,14 @@ class PostgresDatasetRepository:
             row = result.mappings().one_or_none()
         return PhotoFile(**row) if row else None
 
+    async def accepts_uploads(self, org_id: UUID, dataset_id: UUID) -> bool:
+        async with self.sessions() as session:
+            row = (await session.execute(
+                text("SELECT org_id, archived_at FROM training_datasets WHERE id = :id"),
+                {"id": dataset_id},
+            )).one_or_none()
+        return row is None or (row.org_id == org_id and row.archived_at is None)
+
     @staticmethod
     async def _find(session: AsyncSession, org_id: UUID, dataset_id: UUID) -> Dataset | None:
         row = await session.execute(

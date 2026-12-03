@@ -48,10 +48,14 @@ def photo_row(digest, boxes, reviewed=True):
 
 
 class FakeFiles:
-    def __init__(self, present=True):
+    def __init__(self, present=True, usage=0):
         self.present = present
+        self.usage = usage
         self.written = []
         self.removed = []
+
+    async def org_usage(self, org_id):
+        return self.usage
 
     async def write_photo(self, org_id, dataset_id, photo, image):
         self.written.append((org_id, dataset_id, photo, image))
@@ -76,8 +80,12 @@ class FakeFiles:
 
 
 class FakeDatasets:
-    def __init__(self):
+    def __init__(self, uploadable=True):
         self.saved = None
+        self.uploadable = uploadable
+
+    async def accepts_uploads(self, org_id, dataset_id):
+        return self.uploadable
 
     async def save(self, org_id, dataset_id, draft):
         self.saved = (org_id, dataset_id, draft)
@@ -150,6 +158,30 @@ def test_upload_checks_type_signature_and_digest():
         run(service.upload_photo(
             OPERATOR, uuid4(), PhotoFile(uuid4(), "0" * 64, "image/jpeg"), image
         ))
+
+
+def test_upload_requires_editor_own_dataset_and_storage_room():
+    from vi_api.domain.errors import PayloadTooLarge
+
+    image = b"\xff\xd8\xffdata\xff\xd9"
+    photo = PhotoFile(uuid4(), hashlib.sha256(image).hexdigest(), "image/jpeg")
+    with pytest.raises(PermissionDenied):
+        run(DatasetService(FakeDatasets(), FakeFiles()).upload_photo(VIEWER, uuid4(), photo, image))
+    with pytest.raises(NotFound):
+        run(DatasetService(FakeDatasets(uploadable=False), FakeFiles()).upload_photo(
+            OPERATOR, uuid4(), photo, image
+        ))
+    full = FakeFiles(usage=100)
+    with pytest.raises(PayloadTooLarge) as error:
+        run(DatasetService(FakeDatasets(), full, storage_limit=100).upload_photo(
+            OPERATOR, uuid4(), photo, image
+        ))
+    assert error.value.code == "storage_limit_reached" and full.written == []
+    room = FakeFiles(usage=100 - len(image))
+    run(DatasetService(FakeDatasets(), room, storage_limit=100).upload_photo(
+        OPERATOR, uuid4(), photo, image
+    ))
+    assert len(room.written) == 1
 
 
 def test_delete_archives_dataset_and_keeps_files():
