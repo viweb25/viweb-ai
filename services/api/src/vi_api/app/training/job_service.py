@@ -24,10 +24,12 @@ class TrainingJobService:
         jobs: TrainingJobRepository,
         files: TrainingFileStore,
         previews: TrainedModelPreview,
+        max_active: int | None = None,
     ):
         self.jobs = jobs
         self.files = files
         self.previews = previews
+        self.max_active = max_active
 
     async def start(
         self,
@@ -42,6 +44,7 @@ class TrainingJobService:
             dataset_id,
             revision,
             lambda source, photos: policies.build_snapshot(member.org_id, source, photos, options),
+            max_active=self.max_active,
         )
         if not started.created:
             return JobView.from_record(started.job)

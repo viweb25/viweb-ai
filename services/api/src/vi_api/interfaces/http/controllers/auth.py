@@ -95,14 +95,21 @@ async def reset_password(
 @router.post(
     "/signup",
     status_code=204,
-    responses={code: {"model": ErrorResponse} for code in (403, 409)},
+    responses={code: {"model": ErrorResponse} for code in (403, 409, 429)},
 )
 async def signup(
-    credentials: SignupRequest, sign_up: SignUpDependency, origin: BrowserOrigin
+    request: Request, credentials: SignupRequest, sign_up: SignUpDependency,
+    origin: BrowserOrigin,
 ) -> None:
-    await sign_up.execute(
-        credentials.email, credentials.password.get_secret_value(), credentials.organisation
-    )
+    try:
+        await sign_up.execute(
+            credentials.email, credentials.password.get_secret_value(),
+            credentials.organisation, account_link_source(request),
+        )
+    except SignInRateLimited as exc:
+        raise ApiError(
+            429, ErrorCode.SIGN_IN_RATE_LIMITED, "Too many attempts. Try again later."
+        ) from exc
 
 
 @router.post(

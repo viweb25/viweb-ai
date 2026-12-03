@@ -30,19 +30,26 @@ class DatasetRepository(Protocol):
         Raises NotFound or Conflict when the revision is stale.
         """
 
-    async def archive_idle(self, org_id: UUID, dataset_id: UUID) -> None:
-        """Archive a dataset without active jobs."""
+    async def archive_idle(self, org_id: UUID, dataset_id: UUID) -> list[UUID]:
+        """Archive a dataset without active jobs and return the IDs of its training jobs."""
 
     async def find_photo(
         self, org_id: UUID, dataset_id: UUID, photo_id: UUID
     ) -> PhotoFile | None: ...
 
+    async def accepts_uploads(self, org_id: UUID, dataset_id: UUID) -> bool:
+        """True for an active dataset of this organisation or an unused ID for a new draft."""
+
 
 class TrainingJobRepository(Protocol):
     async def start(
-        self, org_id: UUID, dataset_id: UUID, revision: int, build_snapshot: SnapshotBuilder
+        self, org_id: UUID, dataset_id: UUID, revision: int, build_snapshot: SnapshotBuilder,
+        max_active: int | None = None,
     ) -> StartedJob:
-        """Lock the dataset, reuse an active job or insert a new one atomically."""
+        """Lock the dataset, reuse an active job or insert a new one atomically.
+
+        Raises Conflict when the organisation already has max_active queued or running jobs.
+        """
 
     async def cancel(self, org_id: UUID, dataset_id: UUID, job_id: UUID) -> bool: ...
 
@@ -72,6 +79,9 @@ class TrainingFileStore(Protocol):
     ) -> bool: ...
 
     async def remove_dataset(self, org_id: UUID, dataset_id: UUID, job_ids: list[UUID]) -> None: ...
+
+    async def org_usage(self, org_id: UUID) -> int:
+        """Bytes of photos stored for the organisation."""
 
     async def read_progress(
         self, org_id: UUID, job_id: UUID, epochs: int | None

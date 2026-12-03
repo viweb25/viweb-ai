@@ -118,12 +118,12 @@ SettingsDependency = Annotated[Settings, Depends(get_settings)]
 def get_account_links(settings: SettingsDependency) -> AccountLinks:
     return AccountLinks(
         PostgresAccountLinks(Session), get_identity_repository(), ScryptPasswordHasher(),
-        SmtpAccountMail(settings),
+        SmtpAccountMail(settings), ScryptPasswordVerifier(),
     )
 
 
 def get_sign_up() -> SignUp:
-    return SignUp(PostgresAccountRepository(), ScryptPasswordHasher())
+    return SignUp(PostgresAccountRepository(), ScryptPasswordHasher(), get_identity_repository())
 
 
 def get_training_files(settings: SettingsDependency) -> TrainingFileStore:
@@ -138,14 +138,19 @@ TrainingFiles = Annotated[TrainingFileStore, Depends(get_training_files)]
 InferenceClient = Annotated[HttpInferenceClient, Depends(get_inference_client)]
 
 
-def get_dataset_service(files: TrainingFiles) -> DatasetService:
-    return DatasetService(PostgresDatasetRepository(Session), files)
+def get_dataset_service(files: TrainingFiles, settings: SettingsDependency) -> DatasetService:
+    return DatasetService(
+        PostgresDatasetRepository(Session), files, int(settings.org_storage_limit_gib * 1024**3)
+    )
 
 
 def get_training_job_service(
-    files: TrainingFiles, inference: InferenceClient
+    files: TrainingFiles, inference: InferenceClient, settings: SettingsDependency
 ) -> TrainingJobService:
-    return TrainingJobService(PostgresTrainingJobRepository(Session), files, inference)
+    return TrainingJobService(
+        PostgresTrainingJobRepository(Session), files, inference,
+        settings.max_active_trainings_per_org,
+    )
 
 
 def get_defect_check_service(

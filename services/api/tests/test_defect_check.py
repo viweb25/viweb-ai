@@ -128,10 +128,12 @@ def test_part_suggestions_use_the_stored_photo(tmp_path, monkeypatch):
     photo = tmp_path / "panel.png"
     photo.write_bytes(b"png")
     service = PartSuggestionService(FakeDatasets(), FakeFiles(photo), FakeSuggester())
-    sent = json.loads(asyncio.run(service.suggest(VIEWER, DATASET, PHOTO.id)))["sent"]
+    sent = json.loads(asyncio.run(service.suggest(OPERATOR, DATASET, PHOTO.id)))["sent"]
     assert sent == "image/png"
     with pytest.raises(NotFound):
-        asyncio.run(service.suggest(VIEWER, DATASET, uuid4()))
+        asyncio.run(service.suggest(OPERATOR, DATASET, uuid4()))
+    with pytest.raises(PermissionDenied):
+        asyncio.run(service.suggest(VIEWER, DATASET, PHOTO.id))
 
     user = CurrentUser(uuid4(), "Operator", None, [OPERATOR])
     monkeypatch.setitem(app.dependency_overrides, get_current_user, lambda: user)

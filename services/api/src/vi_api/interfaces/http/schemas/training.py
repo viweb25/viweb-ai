@@ -12,6 +12,7 @@ from vi_api.domain.training.models import Photo as PhotoRecord
 MediaType = Literal["image/jpeg", "image/png"]
 Digest = Annotated[str, StringConstraints(pattern=r"^[a-f0-9]{64}$")]
 ClassName = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80)]
+CaptureValue = Annotated[str, StringConstraints(strip_whitespace=True, max_length=120)]
 
 
 class Point(BaseModel):
@@ -20,6 +21,7 @@ class Point(BaseModel):
 
 
 class Box(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     start: Point
     end: Point
     label: ClassName | None = None
@@ -32,6 +34,7 @@ class Box(BaseModel):
 
 
 class Photo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     id: UUID
     filename: str = Field(min_length=1, max_length=255)
     media_type: MediaType
@@ -45,6 +48,18 @@ class ClassInfo(BaseModel):
     hint: str = Field(default="", max_length=120)
 
 
+class CaptureContext(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    part_number: CaptureValue = ""
+    product_revision: CaptureValue = ""
+    production_line: CaptureValue = ""
+    station: CaptureValue = ""
+    camera: CaptureValue = ""
+    lighting: CaptureValue = ""
+    capture_batch: CaptureValue = ""
+    shift: CaptureValue = ""
+
+
 class SaveDataset(BaseModel):
     part_name: ClassName
     inspection_note: str = Field(max_length=400)
@@ -52,6 +67,7 @@ class SaveDataset(BaseModel):
     photos: list[Photo] = Field(max_length=200)
     classes: list[ClassName] | None = Field(default=None, max_length=200)
     class_info: dict[ClassName, ClassInfo] | None = Field(default=None, max_length=200)
+    capture_context: CaptureContext | None = None
 
     def to_draft(self) -> DatasetDraft:
         return DatasetDraft(
@@ -74,6 +90,10 @@ class SaveDataset(BaseModel):
                 {name: info.model_dump() for name, info in self.class_info.items()}
                 if self.class_info is not None
                 else None
+            ),
+            capture_context=(
+                self.capture_context.model_dump(exclude_defaults=True)
+                if self.capture_context is not None else None
             ),
         )
 
@@ -103,6 +123,8 @@ class OneShotOptions(BaseModel):
 
 class TrainingOptions(BaseModel):
     model_config = ConfigDict(extra="forbid")
+
+    engine: Literal["yolo", "rtdetr"] = "yolo"
     version_name: str = Field(default="", max_length=80)
     notes: str = Field(default="", max_length=1000)
     epochs: int = Field(default=100, ge=1, le=300)
@@ -181,6 +203,7 @@ class TrainingJob(BaseModel):
     error: str | None
     created_at: datetime
     finished_at: datetime | None
+    engine: Literal["yolo", "rtdetr"] = "yolo"
     reference_views: list[ReferenceView] = Field(default_factory=list)
     evaluation: dict[str, float] | None = None
     version_name: str = ""

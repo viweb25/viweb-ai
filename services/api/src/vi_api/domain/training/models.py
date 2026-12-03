@@ -18,6 +18,7 @@ class DatasetSummary:
     labeled_count: int
     model_count: int
     latest_status: str | None
+    capture_context: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -28,6 +29,7 @@ class Dataset:
     revision: int
     classes: list[str]
     class_info: JsonObject
+    capture_context: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -65,6 +67,7 @@ class DatasetDraft:
     photos: list[Photo]
     classes: list[str] | None
     class_info: dict[str, JsonObject] | None
+    capture_context: dict[str, str] | None = None
 
 
 @dataclass(frozen=True)
@@ -74,6 +77,7 @@ class TrainingSource:
     part_name: str
     revision: int
     classes: list[str]
+    capture_context: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -111,6 +115,7 @@ class JobView:
     error: str | None
     created_at: datetime
     finished_at: datetime | None
+    engine: str = "yolo"
     reference_views: list[JsonObject] = field(default_factory=list)
     evaluation: dict[str, float] | None = None
     version_name: str = ""
@@ -120,6 +125,8 @@ class JobView:
 
     @classmethod
     def from_record(cls, record: JobRecord, **extra) -> "JobView":
+        snapshot_options = (record.snapshot or {}).get("options")
+        options = extra.get("options") or record.options or snapshot_options or {}
         return cls(
             id=record.id,
             dataset_revision=record.dataset_revision,
@@ -127,5 +134,6 @@ class JobView:
             error=record.error,
             created_at=record.created_at,
             finished_at=record.finished_at,
+            engine=options.get("engine", "yolo"),
             **extra,
         )

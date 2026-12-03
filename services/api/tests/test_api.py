@@ -51,3 +51,9 @@ def test_inspection_forwards_frame_and_query(monkeypatch):
     )
     assert response.status_code == 200
     assert response.json() == {"decision": "PASS"}
+
+
+def test_api_docs_are_off_by_default():
+    for path in ("/docs", "/redoc", "/openapi.json"):
+        assert client.get(path).status_code == 404
+    assert app.openapi()["info"]["title"] == "VI WebSync API"

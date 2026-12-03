@@ -22,7 +22,16 @@ class PostgresAccountLinks:
                     expires_at = EXCLUDED.expires_at
             """), {"org": org_id, "email": email, "role": role, "token": token_hash})
 
-    async def accept(self, token_hash: bytes, password_hash: str | None) -> None:
+    async def invitation_email(self, token_hash: bytes) -> str | None:
+        async with self.sessions() as session:
+            return await session.scalar(text("""
+                SELECT email FROM identity.workspace_invitations
+                WHERE token_hash = :token AND expires_at > now()
+            """), {"token": token_hash})
+
+    async def accept(
+        self, token_hash: bytes, password_hash: str | None, existing_hash: str | None = None
+    ) -> None:
         try:
             async with self.sessions.begin() as session:
                 result = await session.execute(text("""
@@ -33,10 +42,18 @@ class PostgresAccountLinks:
                 invite = result.mappings().one_or_none()
                 if invite is None:
                     raise NotFound("This invitation has expired or was already used")
-                user_id = await session.scalar(text("""
-                    SELECT user_id FROM identity.password_credentials WHERE email = :email
-                """), {"email": invite["email"]})
-                if user_id is None:
+                credential = (await session.execute(text("""
+                    SELECT user_id, password_hash FROM identity.password_credentials
+                    WHERE email = :email FOR SHARE
+                """), {"email": invite["email"]})).one_or_none()
+                if credential is not None:
+                    # The caller verified the password against this exact hash.
+                    if existing_hash is None or credential.password_hash != existing_hash:
+                        raise Conflict("The account changed. Open the invitation and try again.")
+                    user_id = credential.user_id
+                else:
+                    if existing_hash is not None:
+                        raise Conflict("The account changed. Open the invitation and try again.")
                     if not password_hash:
                         raise InvalidInput(
                             "Set a password for your new account", "password_required"

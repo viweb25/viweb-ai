@@ -48,10 +48,14 @@ def photo_row(digest, boxes, reviewed=True):
 
 
 class FakeFiles:
-    def __init__(self, present=True):
+    def __init__(self, present=True, usage=0):
         self.present = present
+        self.usage = usage
         self.written = []
         self.removed = []
+
+    async def org_usage(self, org_id):
+        return self.usage
 
     async def write_photo(self, org_id, dataset_id, photo, image):
         self.written.append((org_id, dataset_id, photo, image))
@@ -76,8 +80,13 @@ class FakeFiles:
 
 
 class FakeDatasets:
-    def __init__(self):
+    def __init__(self, uploadable=True):
         self.saved = None
+        self.uploadable = uploadable
+        self.job_ids = []
+
+    async def accepts_uploads(self, org_id, dataset_id):
+        return self.uploadable
 
     async def save(self, org_id, dataset_id, draft):
         self.saved = (org_id, dataset_id, draft)
@@ -85,6 +94,7 @@ class FakeDatasets:
 
     async def archive_idle(self, org_id, dataset_id):
         self.archived = (org_id, dataset_id)
+        return self.job_ids
 
     async def find_photo(self, org_id, dataset_id, photo_id):
         return None
@@ -152,13 +162,71 @@ def test_upload_checks_type_signature_and_digest():
         ))
 
 
-def test_delete_archives_dataset_and_keeps_files():
+def test_upload_requires_editor_own_dataset_and_storage_room():
+    from vi_api.domain.errors import PayloadTooLarge
+
+    image = b"\xff\xd8\xffdata\xff\xd9"
+    photo = PhotoFile(uuid4(), hashlib.sha256(image).hexdigest(), "image/jpeg")
+    with pytest.raises(PermissionDenied):
+        run(DatasetService(FakeDatasets(), FakeFiles()).upload_photo(VIEWER, uuid4(), photo, image))
+    with pytest.raises(NotFound):
+        run(DatasetService(FakeDatasets(uploadable=False), FakeFiles()).upload_photo(
+            OPERATOR, uuid4(), photo, image
+        ))
+    full = FakeFiles(usage=100)
+    with pytest.raises(PayloadTooLarge) as error:
+        run(DatasetService(FakeDatasets(), full, storage_limit=100).upload_photo(
+            OPERATOR, uuid4(), photo, image
+        ))
+    assert error.value.code == "storage_limit_reached" and full.written == []
+    room = FakeFiles(usage=100 - len(image))
+    run(DatasetService(FakeDatasets(), room, storage_limit=100).upload_photo(
+        OPERATOR, uuid4(), photo, image
+    ))
+    assert len(room.written) == 1
+
+
+def test_delete_archives_dataset_then_removes_its_files():
     files = FakeFiles()
     datasets = FakeDatasets()
+    datasets.job_ids = [uuid4()]
     dataset_id = uuid4()
     run(DatasetService(datasets, files).delete(OPERATOR, dataset_id))
     assert datasets.archived == (OPERATOR.org_id, dataset_id)
+    assert files.removed == [(OPERATOR.org_id, dataset_id, datasets.job_ids)]
+
+
+def test_delete_keeps_files_when_archive_fails_and_survives_removal_errors():
+    class Busy(FakeDatasets):
+        async def archive_idle(self, org_id, dataset_id):
+            raise Conflict("Stop the running training", "training_active")
+
+    files = FakeFiles()
+    with pytest.raises(Conflict):
+        run(DatasetService(Busy(), files).delete(OPERATOR, uuid4()))
     assert files.removed == []
+
+    class Broken(FakeFiles):
+        async def remove_dataset(self, org_id, dataset_id, job_ids):
+            raise OSError("read-only")
+
+    run(DatasetService(FakeDatasets(), Broken()).delete(OPERATOR, uuid4()))
+
+
+def test_local_store_removes_photos_and_runs_but_not_inspection_history(tmp_path):
+    from vi_api.infrastructure.storage.training_files import LocalTrainingFileStore
+
+    org, dataset, job = uuid4(), uuid4(), uuid4()
+    photos = tmp_path / "images" / str(org) / str(dataset)
+    history = tmp_path / "images" / str(org) / "inspection-runs"
+    checkpoint = tmp_path / "runs" / str(org) / str(job)
+    for folder in (photos, history, checkpoint):
+        folder.mkdir(parents=True)
+        (folder / "file").write_bytes(b"x")
+    store = LocalTrainingFileStore(str(tmp_path / "images"), str(tmp_path / "runs"))
+    run(store.remove_dataset(org, dataset, [job, uuid4()]))
+    assert not photos.exists() and not checkpoint.exists()
+    assert (history / "file").exists()
 
 
 def test_open_and_photo_report_not_found():
@@ -214,7 +282,8 @@ class FakeJobs:
         self.snapshot = snapshot
         self.built = None
 
-    async def start(self, org_id, dataset_id, revision, build_snapshot):
+    async def start(self, org_id, dataset_id, revision, build_snapshot, max_active=None):
+        self.max_active = max_active
         source = TrainingSource(part_name="Cap", revision=revision, classes=[])
         rows = [photo_row(str(index) * 64, [box()] if index < 2 else []) for index in range(4)]
         self.built = build_snapshot(source, rows)
@@ -342,3 +411,43 @@ def test_http_validates_one_shot_options(client, monkeypatch):
         body = {"revision": 2, "options": {"one_shot": bad}}
         rejected = client.post(url, headers=headers, json=body)
         assert rejected.status_code == 422
+
+
+def test_http_save_rejects_unknown_photo_and_box_fields(client, monkeypatch):
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_dataset_service,
+        lambda: DatasetService(FakeDatasets(), FakeFiles()),
+    )
+    url = f"/api/v1/organisations/{ORG}/training-datasets/{uuid4()}"
+    photo = {"id": str(uuid4()), "filename": "a.jpg", "media_type": "image/jpeg",
+             "digest": "a" * 64, "reviewed": True, "boxes": [box("Cap")]}
+    body = {"part_name": "Cap", "inspection_note": "", "revision": 0, "classes": ["Cap"]}
+    headers = {"Origin": ORIGIN}
+    saved = client.put(url, headers=headers, json={**body, "photos": [photo]})
+    assert saved.status_code == 200
+    for bad in ({**photo, "thumbnail": "x" * 100}, {**photo, "boxes": [{**box(), "mask": [1]}]}):
+        assert client.put(url, headers=headers, json={**body, "photos": [bad]}).status_code == 422
+
+
+def test_start_passes_the_per_org_training_cap():
+    jobs = FakeJobs()
+    service = TrainingJobService(jobs, FakeFiles(), FakePreview(), max_active=2)
+    run(service.start(OPERATOR, uuid4(), 2, None))
+    assert jobs.max_active == 2
+
+
+def test_http_reports_training_limit(client, monkeypatch):
+    class Busy(FakeJobs):
+        async def start(self, org_id, dataset_id, revision, build_snapshot, max_active=None):
+            raise Conflict("Your workspace already has 2 trainings", "training_limit_reached")
+
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_training_job_service,
+        lambda: TrainingJobService(Busy(), FakeFiles(), FakePreview(), max_active=2),
+    )
+    url = f"/api/v1/organisations/{ORG}/training-datasets/{uuid4()}/jobs"
+    response = client.post(url, headers={"Origin": ORIGIN}, json={"revision": 2})
+    assert response.status_code == 409
+    assert response.json()["error"]["code"] == "training_limit_reached"

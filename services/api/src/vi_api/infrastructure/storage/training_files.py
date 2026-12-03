@@ -6,6 +6,7 @@ scoped under the organisation's own directory.
 
 import csv
 import json
+import logging
 import math
 import os
 import shutil
@@ -22,6 +23,7 @@ from vi_api.domain.training.ports import CheckpointVariant
 RESULTS_CSV = Path("object-detection") / "results.csv"
 LAST_CHECKPOINT = Path("object-detection") / "weights" / "last.pt"
 SCORE_COLUMN = "metrics/mAP50-95(B)"
+logger = logging.getLogger(__name__)
 
 
 class LocalTrainingFileStore:
@@ -52,11 +54,20 @@ class LocalTrainingFileStore:
         if self.run_root:
             targets.extend(self.run_root / str(org_id) / str(job_id) for job_id in job_ids)
 
+        def failed(function, path, error):
+            if not isinstance(error[1], FileNotFoundError):
+                logger.warning("Could not remove %s: %s", path, error[1])
+
         def remove():
             for target in targets:
-                shutil.rmtree(target, ignore_errors=True)
+                shutil.rmtree(target, onerror=failed)
 
         await to_thread.run_sync(remove)
+
+    async def org_usage(self, org_id: UUID) -> int:
+        if not self.image_root:
+            return 0
+        return await to_thread.run_sync(_tree_size, self.image_root / str(org_id))
 
     async def read_progress(
         self, org_id: UUID, job_id: UUID, epochs: int | None
@@ -76,6 +87,9 @@ class LocalTrainingFileStore:
         if not self.run_root:
             return None
         run = self._run(org_id, job_id)
+        bundle = run / f"{variant}.zip"
+        if await to_thread.run_sync(bundle.is_file):
+            return bundle
         path = run / "best.pt" if variant == "best" else run / LAST_CHECKPOINT
         return path if await to_thread.run_sync(path.is_file) else None
 
@@ -108,6 +122,17 @@ def _write_once(path: Path, image: bytes) -> None:
             pass
 
 
+def _tree_size(root: Path) -> int:
+    total = 0
+    for directory, _, names in os.walk(root):
+        for name in names:
+            try:
+                total += os.lstat(os.path.join(directory, name)).st_size
+            except OSError:
+                pass
+    return total
+
+
 def _read_json(path: Path):
     try:
         return json.loads(path.read_text())
@@ -124,16 +149,17 @@ def _read_progress(root: Path, epochs: int | None) -> TrainingProgress:
             for row in csv.DictReader(file, skipinitialspace=True):
                 try:
                     epoch = int(row["epoch"])
-                    score = float(row[SCORE_COLUMN])
                     elapsed = float(row["time"])
+                    score = float(row[SCORE_COLUMN]) if row.get(SCORE_COLUMN) else None
                 except (KeyError, TypeError, ValueError):
                     continue
-                if epoch < 1 or not math.isfinite(score) or not math.isfinite(elapsed):
+                if epoch < 1 or not math.isfinite(elapsed):
                     continue
                 if elapsed < 0:
                     continue
                 progress.epoch = epoch
-                progress.score = max(0, min(score, 1))
+                if score is not None and math.isfinite(score):
+                    progress.score = max(0, min(score, 1))
                 if epochs and epoch >= 2 and progress.phase != "checking":
                     progress.eta_seconds = int(max(0, epochs - epoch) * elapsed / epoch)
     except OSError:

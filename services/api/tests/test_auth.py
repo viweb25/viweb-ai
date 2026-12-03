@@ -96,10 +96,17 @@ def test_signup_creates_owner_with_valid_origin(monkeypatch):
             assert await ScryptPasswordVerifier().verify("test signup password", password_hash)
             calls.append((email, organisation))
 
+    attempts = []
+
+    class FakeLimits:
+        async def record_sign_in_attempt(self, bucket):
+            attempts.append(bucket)
+            return len(attempts)
+
     monkeypatch.setitem(
         app.dependency_overrides,
         get_sign_up,
-        lambda: SignUp(FakeAccounts(), ScryptPasswordHasher()),
+        lambda: SignUp(FakeAccounts(), ScryptPasswordHasher(), FakeLimits()),
     )
     monkeypatch.setitem(
         app.dependency_overrides,
@@ -117,4 +124,107 @@ def test_signup_creates_owner_with_valid_origin(monkeypatch):
         headers = {"Origin": origin}
         assert client.post(url, headers=headers, json=payload).status_code == 204
         assert client.get("/api/v1/auth/me").status_code == 401
+        attempts.extend([b"earlier"] * 10)
+        limited = client.post(url, headers=headers, json=payload)
+        assert limited.status_code == 429
+        assert limited.json()["error"]["code"] == "sign_in_rate_limited"
     assert calls == [("owner@example.test", "Example Factory")]
+
+
+class FakeInvitations:
+    def __init__(self, email):
+        self.email = email
+        self.accepted = []
+
+    async def invitation_email(self, token_hash):
+        return self.email
+
+    async def accept(self, token_hash, password_hash, existing_hash=None):
+        self.accepted.append((password_hash, existing_hash))
+
+
+class FakeIdentity:
+    def __init__(self, credential):
+        self.credential = credential
+
+    async def record_sign_in_attempt(self, bucket):
+        return 1
+
+    async def get_password_credential(self, email):
+        return self.credential
+
+
+def account_links(invitations, identity):
+    from vi_api.app.identity.account_links import AccountLinks
+    from vi_api.infrastructure.identity.passwords import ScryptPasswordHasher
+
+    return AccountLinks(
+        invitations, identity, ScryptPasswordHasher(), None, ScryptPasswordVerifier()
+    )
+
+
+def test_invitation_for_existing_account_requires_its_password():
+    import asyncio
+
+    from vi_api.domain.errors import InvalidInput
+
+    stored = hash_password("the real account password")
+    invitations = FakeInvitations("alice@example.test")
+    service = account_links(invitations, FakeIdentity((uuid4(), stored)))
+    token = "t" * 43
+    with pytest.raises(InvalidInput) as missing:
+        asyncio.run(service.accept(token, None, "1.2.3.4"))
+    assert missing.value.code == "account_password_required"
+    with pytest.raises(InvalidInput) as wrong:
+        asyncio.run(service.accept(token, "an attacker chosen password", "1.2.3.4"))
+    assert wrong.value.code == "invitation_rejected"
+    assert invitations.accepted == []
+    asyncio.run(service.accept(token, "the real account password", "1.2.3.4"))
+    assert invitations.accepted == [(None, stored)]
+
+
+def test_invitation_for_new_account_sets_the_password():
+    import asyncio
+
+    from vi_api.domain.errors import InvalidInput
+
+    invitations = FakeInvitations("bob@example.test")
+    service = account_links(invitations, FakeIdentity(None))
+    asyncio.run(service.accept("t" * 43, "a brand new password", "1.2.3.4"))
+    [(password_hash, existing)] = invitations.accepted
+    assert existing is None
+    assert asyncio.run(ScryptPasswordVerifier().verify("a brand new password", password_hash))
+    invitations.email = None
+    with pytest.raises(Exception) as expired:
+        asyncio.run(service.accept("t" * 43, "a brand new password", "1.2.3.4"))
+    assert expired.value.code == "not_found" and not isinstance(expired.value, InvalidInput)
+
+
+def test_failed_logins_from_one_source_do_not_lock_out_another():
+    import asyncio
+
+    from vi_api.domain.identity.ports import SignInRateLimited
+
+    password = "the account owner password"
+    hashed = hash_password(password)
+    user_id = uuid4()
+    attempts = {}
+
+    class Repository:
+        async def record_sign_in_attempt(self, bucket):
+            attempts[bucket] = attempts.get(bucket, 0) + 1
+            return attempts[bucket]
+
+        async def get_password_credential(self, email):
+            return (user_id, hashed)
+
+        async def create_session(self, user_id, token_hash, previous_hash=None, *, expected_hash):
+            return True
+
+    sign_in = SignIn(Repository(), ScryptPasswordVerifier())
+    for _ in range(8):
+        with pytest.raises(Exception):
+            asyncio.run(sign_in.execute("victim@example.test", "guess", "6.6.6.6", None))
+    with pytest.raises(SignInRateLimited):
+        asyncio.run(sign_in.execute("victim@example.test", password, "6.6.6.6", None))
+    assert asyncio.run(sign_in.execute("victim@example.test", password, "10.0.0.1", None))

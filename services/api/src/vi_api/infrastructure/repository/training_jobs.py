@@ -16,13 +16,14 @@ class PostgresTrainingJobRepository:
         self.sessions = sessions
 
     async def start(
-        self, org_id: UUID, dataset_id: UUID, revision: int, build_snapshot: SnapshotBuilder
+        self, org_id: UUID, dataset_id: UUID, revision: int, build_snapshot: SnapshotBuilder,
+        max_active: int | None = None,
     ) -> StartedJob:
         ids = {"id": dataset_id, "org": org_id}
         async with self.sessions.begin() as session:
             result = await session.execute(
                 text("""
-                    SELECT part_name, revision, classes FROM training_datasets
+                    SELECT part_name, revision, classes, capture_context FROM training_datasets
                     WHERE id = :id AND org_id = :org AND archived_at IS NULL FOR UPDATE
                 """),
                 ids,
@@ -34,7 +35,7 @@ class PostgresTrainingJobRepository:
                 raise Conflict("Open the latest saved version before training.", "stale_revision")
             active = await session.execute(
                 text(f"""
-                    SELECT {JOB_COLUMNS} FROM training_jobs j
+                    SELECT {JOB_COLUMNS}, j.snapshot -> 'options' AS options FROM training_jobs j
                     WHERE j.dataset_id = :id AND j.status IN ('queued', 'running')
                 """),
                 ids,
@@ -44,6 +45,26 @@ class PostgresTrainingJobRepository:
                 if job["dataset_revision"] != revision:
                     raise Conflict("An earlier revision is still training.", "training_active")
                 return StartedJob(JobRecord(**job), created=False)
+            if max_active is not None:
+                # Serialise starts per organisation so concurrent requests cannot pass the cap.
+                await session.execute(
+                    text("SELECT pg_advisory_xact_lock(hashtextextended(:org, 0))"),
+                    {"org": f"training-jobs:{org_id}"},
+                )
+                running = await session.scalar(
+                    text("""
+                        SELECT count(*) FROM training_jobs j
+                        JOIN training_datasets d ON d.id = j.dataset_id
+                        WHERE d.org_id = :org AND j.status IN ('queued', 'running')
+                    """),
+                    ids,
+                )
+                if running >= max_active:
+                    raise Conflict(
+                        f"Your workspace already has {running} trainings queued or running. "
+                        "Wait for one to finish or stop it, then try again.",
+                        "training_limit_reached",
+                    )
             result = await session.execute(
                 text("""
                     SELECT id, filename, digest, media_type, reviewed, boxes FROM training_photos

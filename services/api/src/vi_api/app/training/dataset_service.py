@@ -1,8 +1,9 @@
+import logging
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
 
-from vi_api.domain.errors import InvalidInput, NotFound
+from vi_api.domain.errors import InvalidInput, NotFound, PayloadTooLarge
 from vi_api.domain.identity.models import Membership
 from vi_api.domain.training import policies
 from vi_api.domain.training.models import (
@@ -13,13 +14,19 @@ from vi_api.domain.training.models import (
 )
 from vi_api.domain.training.ports import DatasetRepository, TrainingFileStore
 
+logger = logging.getLogger(__name__)
+
 
 class DatasetService:
     """Training dataset use cases, scoped to the caller's organisation."""
 
-    def __init__(self, datasets: DatasetRepository, files: TrainingFileStore):
+    def __init__(
+        self, datasets: DatasetRepository, files: TrainingFileStore,
+        storage_limit: int | None = None,
+    ):
         self.datasets = datasets
         self.files = files
+        self.storage_limit = storage_limit
 
     async def list_datasets(self, member: Membership) -> list[DatasetSummary]:
         return await self.datasets.list_for_org(member.org_id)
@@ -41,7 +48,14 @@ class DatasetService:
 
     async def delete(self, member: Membership, dataset_id: UUID) -> None:
         policies.require_editor(member)
-        await self.datasets.archive_idle(member.org_id, dataset_id)
+        job_ids = await self.datasets.archive_idle(member.org_id, dataset_id)
+        # Inspection runs and their photos are history and stay; the training photos and
+        # trained models of an archived project are no longer reachable.
+        try:
+            await self.files.remove_dataset(member.org_id, dataset_id, job_ids)
+        except Exception:
+            logger.warning("Could not remove the files of archived dataset %s", dataset_id,
+                           exc_info=True)
 
     async def upload_photo(
         self,
@@ -50,7 +64,18 @@ class DatasetService:
         photo: PhotoFile,
         image: bytes,
     ) -> None:
+        policies.require_editor(member)
         policies.check_upload(photo.media_type, image, photo.digest)
+        if not await self.datasets.accepts_uploads(member.org_id, dataset_id):
+            raise NotFound("Dataset not found", "dataset_not_found")
+        if self.storage_limit is not None:
+            used = await self.files.org_usage(member.org_id)
+            if used + len(image) > self.storage_limit:
+                raise PayloadTooLarge(
+                    "Your workspace has reached its photo storage limit. "
+                    "Delete unused projects or contact support to add space.",
+                    "storage_limit_reached",
+                )
         await self.files.write_photo(member.org_id, dataset_id, photo, image)
 
     async def photo_file(

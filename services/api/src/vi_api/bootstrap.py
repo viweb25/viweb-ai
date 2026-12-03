@@ -3,6 +3,7 @@ from secrets import token_hex
 
 from fastapi import FastAPI, Request
 
+from vi_api.container import get_settings
 from vi_api.interfaces.http.controllers.auth import router as auth_router
 from vi_api.interfaces.http.controllers.catalogue import router as catalogue_router
 from vi_api.interfaces.http.controllers.defect_check import router as defect_check_router
@@ -27,7 +28,15 @@ SECURITY_HEADERS = {
     "Cross-Origin-Resource-Policy": "same-origin",
 }
 
-app = FastAPI(title="VI WebSync API", version="0.1.0")
+# Interactive docs and the schema stay off in deployments unless VI_API_DOCS=1.
+DOCS = get_settings().api_docs
+app = FastAPI(
+    title="VI WebSync API",
+    version="0.1.0",
+    docs_url="/docs" if DOCS else None,
+    redoc_url="/redoc" if DOCS else None,
+    openapi_url="/openapi.json" if DOCS else None,
+)
 register_error_handlers(app)
 for router in (
     health_router,
