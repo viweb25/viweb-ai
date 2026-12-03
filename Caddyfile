@@ -34,7 +34,7 @@
 		# A dataset draft carries the annotations for every photo in one request.
 		handle @save_dataset {
 			request_body {
-				max_size 128MiB
+				max_size 24MiB
 			}
 			import business_api
 		}

@@ -342,3 +342,20 @@ def test_http_validates_one_shot_options(client, monkeypatch):
         body = {"revision": 2, "options": {"one_shot": bad}}
         rejected = client.post(url, headers=headers, json=body)
         assert rejected.status_code == 422
+
+
+def test_http_save_rejects_unknown_photo_and_box_fields(client, monkeypatch):
+    monkeypatch.setitem(
+        app.dependency_overrides,
+        get_dataset_service,
+        lambda: DatasetService(FakeDatasets(), FakeFiles()),
+    )
+    url = f"/api/v1/organisations/{ORG}/training-datasets/{uuid4()}"
+    photo = {"id": str(uuid4()), "filename": "a.jpg", "media_type": "image/jpeg",
+             "digest": "a" * 64, "reviewed": True, "boxes": [box("Cap")]}
+    body = {"part_name": "Cap", "inspection_note": "", "revision": 0, "classes": ["Cap"]}
+    headers = {"Origin": ORIGIN}
+    saved = client.put(url, headers=headers, json={**body, "photos": [photo]})
+    assert saved.status_code == 200
+    for bad in ({**photo, "thumbnail": "x" * 100}, {**photo, "boxes": [{**box(), "mask": [1]}]}):
+        assert client.put(url, headers=headers, json={**body, "photos": [bad]}).status_code == 422

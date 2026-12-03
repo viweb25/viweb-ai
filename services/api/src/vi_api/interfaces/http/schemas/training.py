@@ -21,6 +21,7 @@ class Point(BaseModel):
 
 
 class Box(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     start: Point
     end: Point
     label: ClassName | None = None
@@ -33,6 +34,7 @@ class Box(BaseModel):
 
 
 class Photo(BaseModel):
+    model_config = ConfigDict(extra="forbid")
     id: UUID
     filename: str = Field(min_length=1, max_length=255)
     media_type: MediaType
