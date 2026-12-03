@@ -123,7 +123,7 @@ def get_account_links(settings: SettingsDependency) -> AccountLinks:
 
 
 def get_sign_up() -> SignUp:
-    return SignUp(PostgresAccountRepository(), ScryptPasswordHasher())
+    return SignUp(PostgresAccountRepository(), ScryptPasswordHasher(), get_identity_repository())
 
 
 def get_training_files(settings: SettingsDependency) -> TrainingFileStore:

@@ -96,10 +96,17 @@ def test_signup_creates_owner_with_valid_origin(monkeypatch):
             assert await ScryptPasswordVerifier().verify("test signup password", password_hash)
             calls.append((email, organisation))
 
+    attempts = []
+
+    class FakeLimits:
+        async def record_sign_in_attempt(self, bucket):
+            attempts.append(bucket)
+            return len(attempts)
+
     monkeypatch.setitem(
         app.dependency_overrides,
         get_sign_up,
-        lambda: SignUp(FakeAccounts(), ScryptPasswordHasher()),
+        lambda: SignUp(FakeAccounts(), ScryptPasswordHasher(), FakeLimits()),
     )
     monkeypatch.setitem(
         app.dependency_overrides,
@@ -117,6 +124,10 @@ def test_signup_creates_owner_with_valid_origin(monkeypatch):
         headers = {"Origin": origin}
         assert client.post(url, headers=headers, json=payload).status_code == 204
         assert client.get("/api/v1/auth/me").status_code == 401
+        attempts.extend([b"earlier"] * 10)
+        limited = client.post(url, headers=headers, json=payload)
+        assert limited.status_code == 429
+        assert limited.json()["error"]["code"] == "sign_in_rate_limited"
     assert calls == [("owner@example.test", "Example Factory")]
 
 
