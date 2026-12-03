@@ -118,7 +118,7 @@ SettingsDependency = Annotated[Settings, Depends(get_settings)]
 def get_account_links(settings: SettingsDependency) -> AccountLinks:
     return AccountLinks(
         PostgresAccountLinks(Session), get_identity_repository(), ScryptPasswordHasher(),
-        SmtpAccountMail(settings),
+        SmtpAccountMail(settings), ScryptPasswordVerifier(),
     )
 
 

@@ -2,10 +2,15 @@ import logging
 from secrets import token_urlsafe
 
 from vi_api.app.identity.sign_in import token_hash
-from vi_api.domain.errors import InvalidInput, PermissionDenied, Unavailable
+from vi_api.domain.errors import InvalidInput, NotFound, PermissionDenied, Unavailable
 from vi_api.domain.identity.account_links import AccountLinkMail, AccountLinkRepository
 from vi_api.domain.identity.models import Membership
-from vi_api.domain.identity.ports import IdentityRepository, PasswordHasher, SignInRateLimited
+from vi_api.domain.identity.ports import (
+    IdentityRepository,
+    PasswordHasher,
+    PasswordVerifier,
+    SignInRateLimited,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -13,12 +18,13 @@ logger = logging.getLogger(__name__)
 class AccountLinks:
     def __init__(
         self, links: AccountLinkRepository, identity: IdentityRepository,
-        passwords: PasswordHasher, mail: AccountLinkMail,
+        passwords: PasswordHasher, mail: AccountLinkMail, verifier: PasswordVerifier,
     ):
         self.links = links
         self.identity = identity
         self.passwords = passwords
         self.mail = mail
+        self.verifier = verifier
 
     async def invite(self, member: Membership, email: str, role: str) -> None:
         if member.role not in ("owner", "admin"):
@@ -36,8 +42,25 @@ class AccountLinks:
 
     async def accept(self, token: str, password: str | None, source: str) -> None:
         await self._limit(f"invite-accept:{source}", 30)
-        password_hash = await self.passwords.hash(password) if password else None
-        await self.links.accept(token_hash(token), password_hash)
+        hashed_token = token_hash(token)
+        email = await self.links.invitation_email(hashed_token)
+        if email is None:
+            raise NotFound("This invitation has expired or was already used")
+        credential = await self.identity.get_password_credential(email)
+        if credential is None:
+            password_hash = await self.passwords.hash(password) if password else None
+            await self.links.accept(hashed_token, password_hash)
+            return
+        # The email already has an account: only its owner may attach it to the workspace.
+        if not password:
+            raise InvalidInput("Enter the password for your account", "password_required")
+        if not await self.verifier.verify(password, credential[1]):
+            raise InvalidInput(
+                "We could not accept the invitation with that password. "
+                "Use your account password, or reset it from the sign-in page.",
+                "invitation_rejected",
+            )
+        await self.links.accept(hashed_token, None, existing_hash=credential[1])
 
     async def request_reset(self, email: str, source: str) -> tuple[str, str] | None:
         self._require_mail()

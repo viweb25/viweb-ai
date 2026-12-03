@@ -118,3 +118,72 @@ def test_signup_creates_owner_with_valid_origin(monkeypatch):
         assert client.post(url, headers=headers, json=payload).status_code == 204
         assert client.get("/api/v1/auth/me").status_code == 401
     assert calls == [("owner@example.test", "Example Factory")]
+
+
+class FakeInvitations:
+    def __init__(self, email):
+        self.email = email
+        self.accepted = []
+
+    async def invitation_email(self, token_hash):
+        return self.email
+
+    async def accept(self, token_hash, password_hash, existing_hash=None):
+        self.accepted.append((password_hash, existing_hash))
+
+
+class FakeIdentity:
+    def __init__(self, credential):
+        self.credential = credential
+
+    async def record_sign_in_attempt(self, bucket):
+        return 1
+
+    async def get_password_credential(self, email):
+        return self.credential
+
+
+def account_links(invitations, identity):
+    from vi_api.app.identity.account_links import AccountLinks
+    from vi_api.infrastructure.identity.passwords import ScryptPasswordHasher
+
+    return AccountLinks(
+        invitations, identity, ScryptPasswordHasher(), None, ScryptPasswordVerifier()
+    )
+
+
+def test_invitation_for_existing_account_requires_its_password():
+    import asyncio
+
+    from vi_api.domain.errors import InvalidInput
+
+    stored = hash_password("the real account password")
+    invitations = FakeInvitations("alice@example.test")
+    service = account_links(invitations, FakeIdentity((uuid4(), stored)))
+    token = "t" * 43
+    with pytest.raises(InvalidInput) as missing:
+        asyncio.run(service.accept(token, None, "1.2.3.4"))
+    assert missing.value.code == "password_required"
+    with pytest.raises(InvalidInput) as wrong:
+        asyncio.run(service.accept(token, "an attacker chosen password", "1.2.3.4"))
+    assert wrong.value.code == "invitation_rejected"
+    assert invitations.accepted == []
+    asyncio.run(service.accept(token, "the real account password", "1.2.3.4"))
+    assert invitations.accepted == [(None, stored)]
+
+
+def test_invitation_for_new_account_sets_the_password():
+    import asyncio
+
+    from vi_api.domain.errors import InvalidInput
+
+    invitations = FakeInvitations("bob@example.test")
+    service = account_links(invitations, FakeIdentity(None))
+    asyncio.run(service.accept("t" * 43, "a brand new password", "1.2.3.4"))
+    [(password_hash, existing)] = invitations.accepted
+    assert existing is None
+    assert asyncio.run(ScryptPasswordVerifier().verify("a brand new password", password_hash))
+    invitations.email = None
+    with pytest.raises(Exception) as expired:
+        asyncio.run(service.accept("t" * 43, "a brand new password", "1.2.3.4"))
+    assert expired.value.code == "not_found" and not isinstance(expired.value, InvalidInput)
