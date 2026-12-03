@@ -5,6 +5,7 @@ from uuid import UUID
 
 from vi_api.domain.errors import NotFound
 from vi_api.domain.identity.models import Membership
+from vi_api.domain.training import policies
 from vi_api.domain.training.ports import DatasetRepository, PartSuggester, TrainingFileStore
 
 
@@ -23,6 +24,7 @@ class PartSuggestionService:
         photo_id: UUID,
         names: list[str] | None = None,
     ) -> bytes:
+        policies.require_editor(member)
         photo = await self.datasets.find_photo(member.org_id, dataset_id, photo_id)
         if photo is None:
             raise NotFound("Photo not found", "photo_not_found")
