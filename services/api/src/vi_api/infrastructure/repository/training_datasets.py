@@ -126,7 +126,7 @@ class PostgresDatasetRepository:
                 )
         return revision
 
-    async def archive_idle(self, org_id: UUID, dataset_id: UUID) -> None:
+    async def archive_idle(self, org_id: UUID, dataset_id: UUID) -> list[UUID]:
         async with self.sessions.begin() as session:
             dataset = await session.scalar(
                 text("""
@@ -154,6 +154,10 @@ class PostgresDatasetRepository:
                 """),
                 {"id": dataset_id},
             )
+            jobs = await session.scalars(
+                text("SELECT id FROM training_jobs WHERE dataset_id = :id"), {"id": dataset_id}
+            )
+            return list(jobs)
 
     async def find_photo(
         self, org_id: UUID, dataset_id: UUID, photo_id: UUID

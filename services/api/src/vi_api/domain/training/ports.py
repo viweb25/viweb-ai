@@ -30,8 +30,8 @@ class DatasetRepository(Protocol):
         Raises NotFound or Conflict when the revision is stale.
         """
 
-    async def archive_idle(self, org_id: UUID, dataset_id: UUID) -> None:
-        """Archive a dataset without active jobs."""
+    async def archive_idle(self, org_id: UUID, dataset_id: UUID) -> list[UUID]:
+        """Archive a dataset without active jobs and return the IDs of its training jobs."""
 
     async def find_photo(
         self, org_id: UUID, dataset_id: UUID, photo_id: UUID

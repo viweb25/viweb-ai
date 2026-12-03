@@ -1,3 +1,4 @@
+import logging
 from dataclasses import replace
 from pathlib import Path
 from uuid import UUID
@@ -12,6 +13,8 @@ from vi_api.domain.training.models import (
     PhotoFile,
 )
 from vi_api.domain.training.ports import DatasetRepository, TrainingFileStore
+
+logger = logging.getLogger(__name__)
 
 
 class DatasetService:
@@ -45,7 +48,14 @@ class DatasetService:
 
     async def delete(self, member: Membership, dataset_id: UUID) -> None:
         policies.require_editor(member)
-        await self.datasets.archive_idle(member.org_id, dataset_id)
+        job_ids = await self.datasets.archive_idle(member.org_id, dataset_id)
+        # Inspection runs and their photos are history and stay; the training photos and
+        # trained models of an archived project are no longer reachable.
+        try:
+            await self.files.remove_dataset(member.org_id, dataset_id, job_ids)
+        except Exception:
+            logger.warning("Could not remove the files of archived dataset %s", dataset_id,
+                           exc_info=True)
 
     async def upload_photo(
         self,

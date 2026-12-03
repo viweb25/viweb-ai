@@ -83,6 +83,7 @@ class FakeDatasets:
     def __init__(self, uploadable=True):
         self.saved = None
         self.uploadable = uploadable
+        self.job_ids = []
 
     async def accepts_uploads(self, org_id, dataset_id):
         return self.uploadable
@@ -93,6 +94,7 @@ class FakeDatasets:
 
     async def archive_idle(self, org_id, dataset_id):
         self.archived = (org_id, dataset_id)
+        return self.job_ids
 
     async def find_photo(self, org_id, dataset_id, photo_id):
         return None
@@ -184,13 +186,47 @@ def test_upload_requires_editor_own_dataset_and_storage_room():
     assert len(room.written) == 1
 
 
-def test_delete_archives_dataset_and_keeps_files():
+def test_delete_archives_dataset_then_removes_its_files():
     files = FakeFiles()
     datasets = FakeDatasets()
+    datasets.job_ids = [uuid4()]
     dataset_id = uuid4()
     run(DatasetService(datasets, files).delete(OPERATOR, dataset_id))
     assert datasets.archived == (OPERATOR.org_id, dataset_id)
+    assert files.removed == [(OPERATOR.org_id, dataset_id, datasets.job_ids)]
+
+
+def test_delete_keeps_files_when_archive_fails_and_survives_removal_errors():
+    class Busy(FakeDatasets):
+        async def archive_idle(self, org_id, dataset_id):
+            raise Conflict("Stop the running training", "training_active")
+
+    files = FakeFiles()
+    with pytest.raises(Conflict):
+        run(DatasetService(Busy(), files).delete(OPERATOR, uuid4()))
     assert files.removed == []
+
+    class Broken(FakeFiles):
+        async def remove_dataset(self, org_id, dataset_id, job_ids):
+            raise OSError("read-only")
+
+    run(DatasetService(FakeDatasets(), Broken()).delete(OPERATOR, uuid4()))
+
+
+def test_local_store_removes_photos_and_runs_but_not_inspection_history(tmp_path):
+    from vi_api.infrastructure.storage.training_files import LocalTrainingFileStore
+
+    org, dataset, job = uuid4(), uuid4(), uuid4()
+    photos = tmp_path / "images" / str(org) / str(dataset)
+    history = tmp_path / "images" / str(org) / "inspection-runs"
+    checkpoint = tmp_path / "runs" / str(org) / str(job)
+    for folder in (photos, history, checkpoint):
+        folder.mkdir(parents=True)
+        (folder / "file").write_bytes(b"x")
+    store = LocalTrainingFileStore(str(tmp_path / "images"), str(tmp_path / "runs"))
+    run(store.remove_dataset(org, dataset, [job, uuid4()]))
+    assert not photos.exists() and not checkpoint.exists()
+    assert (history / "file").exists()
 
 
 def test_open_and_photo_report_not_found():

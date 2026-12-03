@@ -6,6 +6,7 @@ scoped under the organisation's own directory.
 
 import csv
 import json
+import logging
 import math
 import os
 import shutil
@@ -22,6 +23,7 @@ from vi_api.domain.training.ports import CheckpointVariant
 RESULTS_CSV = Path("object-detection") / "results.csv"
 LAST_CHECKPOINT = Path("object-detection") / "weights" / "last.pt"
 SCORE_COLUMN = "metrics/mAP50-95(B)"
+logger = logging.getLogger(__name__)
 
 
 class LocalTrainingFileStore:
@@ -52,9 +54,13 @@ class LocalTrainingFileStore:
         if self.run_root:
             targets.extend(self.run_root / str(org_id) / str(job_id) for job_id in job_ids)
 
+        def failed(function, path, error):
+            if not isinstance(error[1], FileNotFoundError):
+                logger.warning("Could not remove %s: %s", path, error[1])
+
         def remove():
             for target in targets:
-                shutil.rmtree(target, ignore_errors=True)
+                shutil.rmtree(target, onerror=failed)
 
         await to_thread.run_sync(remove)
 
