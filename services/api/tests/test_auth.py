@@ -174,7 +174,7 @@ def test_invitation_for_existing_account_requires_its_password():
     token = "t" * 43
     with pytest.raises(InvalidInput) as missing:
         asyncio.run(service.accept(token, None, "1.2.3.4"))
-    assert missing.value.code == "password_required"
+    assert missing.value.code == "account_password_required"
     with pytest.raises(InvalidInput) as wrong:
         asyncio.run(service.accept(token, "an attacker chosen password", "1.2.3.4"))
     assert wrong.value.code == "invitation_rejected"

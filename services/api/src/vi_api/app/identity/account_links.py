@@ -53,7 +53,7 @@ class AccountLinks:
             return
         # The email already has an account: only its owner may attach it to the workspace.
         if not password:
-            raise InvalidInput("Enter the password for your account", "password_required")
+            raise InvalidInput("Enter the password for your account", "account_password_required")
         if not await self.verifier.verify(password, credential[1]):
             raise InvalidInput(
                 "We could not accept the invitation with that password. "
