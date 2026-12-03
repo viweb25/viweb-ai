@@ -11,6 +11,12 @@
 }
 
 {$BACKEND_SITE} {
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		# "?" keeps the API's own value, such as no-referrer on auth routes.
+		?X-Content-Type-Options nosniff
+		?Referrer-Policy strict-origin-when-cross-origin
+	}
 	# Keep these route groups in step with the frontend Caddyfile.
 	@account_and_catalogue {
 		path /api/v1/auth/login /api/v1/auth/signup /api/v1/auth/me /api/v1/auth/logout /api/v1/auth/password/recovery /api/v1/auth/password/reset /api/v1/auth/invitations/accept /api/v1/function-templates /api/v1/modules /health/live
@@ -23,7 +29,7 @@
 		import business_api
 	}
 	@workspace_and_inspection {
-		path /api/v1/organisations/* /api/v1/demo/inspect /api/v1/demo/detect /api/v1/demo/detection-model
+		path /api/v1/organisations/* /api/v1/demo/inspect /api/v1/demo/detect /api/v1/demo/analyze /api/v1/demo/detection-model
 		header X-VI-Gateway-Key {$VI_GATEWAY_KEY}
 	}
 	@save_dataset {
