@@ -104,6 +104,12 @@ services:
     environment:
       REDIS_URL: redis://redis:6379/0
     command: ["celery", "-A", "worker.app:app", "worker", "--loglevel=info", "--concurrency=2", "--queues=platform"]
+    healthcheck:
+      test: ["CMD-SHELL", "celery -A worker.app:app inspect ping -d celery@$$HOSTNAME --timeout 10"]
+      interval: 30s
+      timeout: 20s
+      retries: 3
+      start_period: 30s
     depends_on:
       migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
@@ -131,6 +137,29 @@ services:
   training-worker:
     <<: *inference-runtime
     command: ["python", "-m", "vi_inference.training_worker"]
+    healthcheck:
+      # Healthy while the worker loop holds its advisory lock (WORKER_LOCK) in PostgreSQL.
+      test:
+        - CMD
+        - python
+        - -c
+        - |
+          import asyncio, os, asyncpg
+          async def check():
+              url = os.environ["DATABASE_URL"].replace("postgresql+asyncpg://", "postgresql://", 1)
+              connection = await asyncpg.connect(url, timeout=5)
+              try:
+                  return await connection.fetchval(
+                      "SELECT count(*) FROM pg_locks WHERE locktype = 'advisory'"
+                      " AND classid = 0 AND objid = 8700419 AND granted"
+                  )
+              finally:
+                  await connection.close()
+          raise SystemExit(0 if asyncio.run(check()) else 1)
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
     environment:
       DATABASE_URL: ${DATABASE_URL:?Set the runtime database URL}
       VI_TRAINING_IMAGE_DIR: /var/lib/viweb-demo/training
