@@ -26,6 +26,7 @@ class PostgresDatasetRepository:
             rows = await session.execute(
                 text("""
                     SELECT d.id, d.part_name, d.classes, d.class_info, d.updated_at,
+                        d.capture_context,
                         (SELECT count(*) FROM training_photos p
                             WHERE p.dataset_id = d.id) AS photo_count,
                         (SELECT count(*) FROM training_photos p
@@ -65,14 +66,18 @@ class PostgresDatasetRepository:
             "revision": draft.revision,
             "classes": json.dumps(draft.classes) if draft.classes is not None else None,
             "class_info": json.dumps(draft.class_info) if draft.class_info is not None else None,
+            "capture_context": (
+                json.dumps(draft.capture_context) if draft.capture_context is not None else None
+            ),
         }
         if draft.revision == 0:
             statement = """
                 INSERT INTO training_datasets
-                    (id, org_id, part_name, inspection_note, classes, class_info)
+                    (id, org_id, part_name, inspection_note, classes, class_info, capture_context)
                 VALUES (:id, :org_id, :part, :note,
                     COALESCE(CAST(:classes AS jsonb), '[]'::jsonb),
-                    COALESCE(CAST(:class_info AS jsonb), '{}'::jsonb))
+                    COALESCE(CAST(:class_info AS jsonb), '{}'::jsonb),
+                    COALESCE(CAST(:capture_context AS jsonb), '{}'::jsonb))
                 ON CONFLICT (id) DO NOTHING RETURNING revision
             """
         else:
@@ -80,6 +85,7 @@ class PostgresDatasetRepository:
                 UPDATE training_datasets SET part_name = :part, inspection_note = :note,
                     classes = COALESCE(CAST(:classes AS jsonb), classes),
                     class_info = COALESCE(CAST(:class_info AS jsonb), class_info),
+                    capture_context = COALESCE(CAST(:capture_context AS jsonb), capture_context),
                     revision = revision + 1, updated_at = now()
                 WHERE id = :id AND org_id = :org_id AND archived_at IS NULL AND revision = :revision
                 RETURNING revision
@@ -169,7 +175,8 @@ class PostgresDatasetRepository:
     async def _find(session: AsyncSession, org_id: UUID, dataset_id: UUID) -> Dataset | None:
         row = await session.execute(
             text("""
-                SELECT id, part_name, inspection_note, revision, classes, class_info
+                SELECT id, part_name, inspection_note, revision, classes, class_info,
+                    capture_context
                 FROM training_datasets WHERE id = :id AND org_id = :org_id AND archived_at IS NULL
             """),
             {"id": dataset_id, "org_id": org_id},

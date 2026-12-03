@@ -2,33 +2,47 @@
 	admin off
 }
 
+(business_api) {
+	reverse_proxy api:8000 {
+		header_up X-Forwarded-For {http.request.header.X-VI-Client-IP}
+		header_up -X-VI-Gateway-Key
+		header_up -X-VI-Client-IP
+	}
+}
+
 {$BACKEND_SITE} {
-	@frontend {
-		path /api/v1/auth/login /api/v1/auth/signup /api/v1/auth/me /api/v1/auth/logout /api/v1/function-templates /health/live
+	# Keep these route groups in step with the frontend Caddyfile.
+	@account_and_catalogue {
+		path /api/v1/auth/login /api/v1/auth/signup /api/v1/auth/me /api/v1/auth/logout /api/v1/auth/password/recovery /api/v1/auth/password/reset /api/v1/auth/invitations/accept /api/v1/function-templates /api/v1/modules /health/live
 		header X-VI-Gateway-Key {$VI_GATEWAY_KEY}
 	}
-	handle @frontend {
+	handle @account_and_catalogue {
 		request_body {
 			max_size 16KB
 		}
-		reverse_proxy api:8000 {
-			header_up X-Forwarded-For {http.request.header.X-VI-Client-IP}
-			header_up -X-VI-Gateway-Key
-			header_up -X-VI-Client-IP
-		}
+		import business_api
 	}
-	@inspection {
-		path /api/v1/demo/inspect /api/v1/demo/detect /api/v1/demo/detection-model
+	@workspace_and_inspection {
+		path /api/v1/organisations/* /api/v1/demo/inspect /api/v1/demo/detect /api/v1/demo/detection-model
 		header X-VI-Gateway-Key {$VI_GATEWAY_KEY}
 	}
-	handle @inspection {
-		request_body {
-			max_size 5MiB
+	@save_dataset {
+		method PUT
+		path_regexp ^/api/v1/organisations/[^/]+/training-datasets/[^/]+/?$
+	}
+	handle @workspace_and_inspection {
+		# A dataset draft carries the annotations for every photo in one request.
+		handle @save_dataset {
+			request_body {
+				max_size 128MiB
+			}
+			import business_api
 		}
-		reverse_proxy api:8000 {
-			header_up X-Forwarded-For {http.request.header.X-VI-Client-IP}
-			header_up -X-VI-Gateway-Key
-			header_up -X-VI-Client-IP
+		handle {
+			request_body {
+				max_size 5MiB
+			}
+			import business_api
 		}
 	}
 	handle {

@@ -17,6 +17,83 @@
         "title": "Box",
         "type": "object"
       },
+      "CaptureContext": {
+        "additionalProperties": false,
+        "properties": {
+          "camera": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Camera",
+            "type": "string"
+          },
+          "capture_batch": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Capture Batch",
+            "type": "string"
+          },
+          "lighting": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Lighting",
+            "type": "string"
+          },
+          "part_number": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Part Number",
+            "type": "string"
+          },
+          "product_revision": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Product Revision",
+            "type": "string"
+          },
+          "production_line": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Production Line",
+            "type": "string"
+          },
+          "shift": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Shift",
+            "type": "string"
+          },
+          "station": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Station",
+            "type": "string"
+          }
+        },
+        "title": "CaptureContext",
+        "type": "object"
+      },
+      "ClassInfo": {
+        "properties": {
+          "hint": {
+            "default": "",
+            "maxLength": 120,
+            "title": "Hint",
+            "type": "string"
+          },
+          "kind": {
+            "default": "object",
+            "enum": [
+              "good",
+              "defect",
+              "object"
+            ],
+            "title": "Kind",
+            "type": "string"
+          }
+        },
+        "title": "ClassInfo",
+        "type": "object"
+      },
       "CurrentUser": {
         "properties": {
           "display_name": {
@@ -236,6 +313,58 @@
         "title": "Membership",
         "type": "object"
       },
+      "OneShotOptions": {
+        "additionalProperties": false,
+        "description": "Generate a training set from one (or a few) labelled photos.\n\nThe worker turns each labelled photo into many new framings, puts the cut-out\nparts on other backgrounds and adds empty-station negatives.",
+        "properties": {
+          "backgrounds": {
+            "default": true,
+            "description": "Also train on parts placed over other backgrounds.",
+            "title": "Backgrounds",
+            "type": "boolean"
+          },
+          "flip_horizontal": {
+            "default": true,
+            "title": "Flip Horizontal",
+            "type": "boolean"
+          },
+          "flip_vertical": {
+            "default": false,
+            "title": "Flip Vertical",
+            "type": "boolean"
+          },
+          "max_rotation": {
+            "default": 15,
+            "maximum": 180.0,
+            "minimum": 0.0,
+            "title": "Max Rotation",
+            "type": "number"
+          },
+          "max_side": {
+            "default": 960,
+            "maximum": 2048.0,
+            "minimum": 256.0,
+            "title": "Max Side",
+            "type": "integer"
+          },
+          "samples": {
+            "default": 300,
+            "maximum": 10000.0,
+            "minimum": 20.0,
+            "title": "Samples",
+            "type": "integer"
+          },
+          "validation_samples": {
+            "default": 60,
+            "maximum": 1000.0,
+            "minimum": 10.0,
+            "title": "Validation Samples",
+            "type": "integer"
+          }
+        },
+        "title": "OneShotOptions",
+        "type": "object"
+      },
       "Photo": {
         "properties": {
           "boxes": {
@@ -308,8 +437,81 @@
         "title": "Point",
         "type": "object"
       },
+      "ReferenceView": {
+        "properties": {
+          "counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Counts",
+            "type": "object"
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "counts"
+        ],
+        "title": "ReferenceView",
+        "type": "object"
+      },
       "SaveDataset": {
         "properties": {
+          "capture_context": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/CaptureContext"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "class_info": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "$ref": "#/components/schemas/ClassInfo"
+                },
+                "maxProperties": 200,
+                "propertyNames": {
+                  "maxLength": 80,
+                  "minLength": 1
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Class Info"
+          },
+          "classes": {
+            "anyOf": [
+              {
+                "items": {
+                  "maxLength": 80,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                "maxItems": 200,
+                "type": "array"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Classes"
+          },
           "inspection_note": {
             "maxLength": 400,
             "title": "Inspection Note",
@@ -326,7 +528,6 @@
               "$ref": "#/components/schemas/Photo"
             },
             "maxItems": 200,
-            "minItems": 1,
             "title": "Photos",
             "type": "array"
           },
@@ -380,6 +581,16 @@
       },
       "StartTraining": {
         "properties": {
+          "options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "revision": {
             "exclusiveMinimum": 0.0,
             "title": "Revision",
@@ -403,6 +614,15 @@
             "title": "Dataset Revision",
             "type": "integer"
           },
+          "engine": {
+            "default": "yolo",
+            "enum": [
+              "yolo",
+              "rtdetr"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
           "error": {
             "anyOf": [
               {
@@ -413,6 +633,20 @@
               }
             ],
             "title": "Error"
+          },
+          "evaluation": {
+            "anyOf": [
+              {
+                "additionalProperties": {
+                  "type": "number"
+                },
+                "type": "object"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Evaluation"
           },
           "finished_at": {
             "anyOf": [
@@ -431,14 +665,52 @@
             "title": "Id",
             "type": "string"
           },
+          "notes": {
+            "default": "",
+            "title": "Notes",
+            "type": "string"
+          },
+          "options": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/TrainingProgress"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "reference_views": {
+            "items": {
+              "$ref": "#/components/schemas/ReferenceView"
+            },
+            "title": "Reference Views",
+            "type": "array"
+          },
           "status": {
             "enum": [
               "queued",
               "running",
               "succeeded",
-              "failed"
+              "failed",
+              "cancelled"
             ],
             "title": "Status",
+            "type": "string"
+          },
+          "version_name": {
+            "default": "",
+            "title": "Version Name",
             "type": "string"
           }
         },
@@ -451,6 +723,402 @@
           "finished_at"
         ],
         "title": "TrainingJob",
+        "type": "object"
+      },
+      "TrainingOptions": {
+        "additionalProperties": false,
+        "properties": {
+          "batch": {
+            "default": 16,
+            "maximum": 32.0,
+            "minimum": 1.0,
+            "title": "Batch",
+            "type": "integer"
+          },
+          "box": {
+            "default": 7.5,
+            "exclusiveMinimum": 0.0,
+            "maximum": 20.0,
+            "title": "Box",
+            "type": "number"
+          },
+          "close_mosaic": {
+            "default": 10,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Close Mosaic",
+            "type": "integer"
+          },
+          "cls": {
+            "default": 0.5,
+            "exclusiveMinimum": 0.0,
+            "maximum": 10.0,
+            "title": "Cls",
+            "type": "number"
+          },
+          "copy_paste": {
+            "default": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Copy Paste",
+            "type": "number"
+          },
+          "cos_lr": {
+            "default": false,
+            "title": "Cos Lr",
+            "type": "boolean"
+          },
+          "degrees": {
+            "default": 0,
+            "maximum": 90.0,
+            "minimum": 0.0,
+            "title": "Degrees",
+            "type": "number"
+          },
+          "dfl": {
+            "default": 1.5,
+            "exclusiveMinimum": 0.0,
+            "maximum": 10.0,
+            "title": "Dfl",
+            "type": "number"
+          },
+          "engine": {
+            "default": "yolo",
+            "enum": [
+              "yolo",
+              "rtdetr"
+            ],
+            "title": "Engine",
+            "type": "string"
+          },
+          "epochs": {
+            "default": 100,
+            "maximum": 300.0,
+            "minimum": 1.0,
+            "title": "Epochs",
+            "type": "integer"
+          },
+          "erasing": {
+            "default": 0.4,
+            "maximum": 0.9,
+            "minimum": 0.0,
+            "title": "Erasing",
+            "type": "number"
+          },
+          "fliplr": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Fliplr",
+            "type": "number"
+          },
+          "flipud": {
+            "default": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Flipud",
+            "type": "number"
+          },
+          "freeze": {
+            "default": 0,
+            "maximum": 10.0,
+            "minimum": 0.0,
+            "title": "Freeze",
+            "type": "integer"
+          },
+          "hsv_h": {
+            "default": 0.015,
+            "maximum": 0.5,
+            "minimum": 0.0,
+            "title": "Hsv H",
+            "type": "number"
+          },
+          "hsv_s": {
+            "default": 0.7,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Hsv S",
+            "type": "number"
+          },
+          "hsv_v": {
+            "default": 0.4,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Hsv V",
+            "type": "number"
+          },
+          "imgsz": {
+            "default": 640,
+            "enum": [
+              320,
+              416,
+              512,
+              640,
+              768,
+              960,
+              1024
+            ],
+            "title": "Imgsz",
+            "type": "integer"
+          },
+          "iou": {
+            "default": 0.7,
+            "maximum": 0.95,
+            "minimum": 0.1,
+            "title": "Iou",
+            "type": "number"
+          },
+          "lr0": {
+            "default": 0.01,
+            "exclusiveMinimum": 0.0,
+            "maximum": 0.1,
+            "title": "Lr0",
+            "type": "number"
+          },
+          "lrf": {
+            "default": 0.01,
+            "exclusiveMinimum": 0.0,
+            "maximum": 1.0,
+            "title": "Lrf",
+            "type": "number"
+          },
+          "max_det": {
+            "default": 300,
+            "maximum": 1000.0,
+            "minimum": 1.0,
+            "title": "Max Det",
+            "type": "integer"
+          },
+          "max_minutes": {
+            "default": 240,
+            "maximum": 240.0,
+            "minimum": 1.0,
+            "title": "Max Minutes",
+            "type": "integer"
+          },
+          "min_box_px": {
+            "default": 0,
+            "maximum": 128.0,
+            "minimum": 0.0,
+            "title": "Min Box Px",
+            "type": "integer"
+          },
+          "mixup": {
+            "default": 0,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Mixup",
+            "type": "number"
+          },
+          "model_size": {
+            "default": "n",
+            "enum": [
+              "n",
+              "s",
+              "m",
+              "l",
+              "x"
+            ],
+            "title": "Model Size",
+            "type": "string"
+          },
+          "momentum": {
+            "default": 0.937,
+            "exclusiveMaximum": 1.0,
+            "minimum": 0.0,
+            "title": "Momentum",
+            "type": "number"
+          },
+          "mosaic": {
+            "default": 1,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Mosaic",
+            "type": "number"
+          },
+          "notes": {
+            "default": "",
+            "maxLength": 1000,
+            "title": "Notes",
+            "type": "string"
+          },
+          "one_shot": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/OneShotOptions"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "optimizer": {
+            "default": "SGD",
+            "enum": [
+              "SGD",
+              "Adam",
+              "AdamW"
+            ],
+            "title": "Optimizer",
+            "type": "string"
+          },
+          "patience": {
+            "default": 20,
+            "maximum": 100.0,
+            "minimum": 1.0,
+            "title": "Patience",
+            "type": "integer"
+          },
+          "perspective": {
+            "default": 0,
+            "maximum": 0.001,
+            "minimum": 0.0,
+            "title": "Perspective",
+            "type": "number"
+          },
+          "preset": {
+            "default": "custom",
+            "enum": [
+              "fast",
+              "balanced",
+              "accurate",
+              "custom"
+            ],
+            "title": "Preset",
+            "type": "string"
+          },
+          "pretrained": {
+            "default": true,
+            "title": "Pretrained",
+            "type": "boolean"
+          },
+          "save_period": {
+            "default": 0,
+            "maximum": 100.0,
+            "minimum": 0.0,
+            "title": "Save Period",
+            "type": "integer"
+          },
+          "scale": {
+            "default": 0.5,
+            "maximum": 1.0,
+            "minimum": 0.0,
+            "title": "Scale",
+            "type": "number"
+          },
+          "seed": {
+            "default": 0,
+            "maximum": 2147483647.0,
+            "minimum": 0.0,
+            "title": "Seed",
+            "type": "integer"
+          },
+          "shear": {
+            "default": 0,
+            "maximum": 30.0,
+            "minimum": 0.0,
+            "title": "Shear",
+            "type": "number"
+          },
+          "test_percent": {
+            "default": 10,
+            "maximum": 40.0,
+            "minimum": 0.0,
+            "title": "Test Percent",
+            "type": "integer"
+          },
+          "translate": {
+            "default": 0.1,
+            "maximum": 0.5,
+            "minimum": 0.0,
+            "title": "Translate",
+            "type": "number"
+          },
+          "validation_percent": {
+            "default": 20,
+            "maximum": 40.0,
+            "minimum": 5.0,
+            "title": "Validation Percent",
+            "type": "integer"
+          },
+          "version_name": {
+            "default": "",
+            "maxLength": 80,
+            "title": "Version Name",
+            "type": "string"
+          },
+          "warmup_epochs": {
+            "default": 3,
+            "maximum": 15.0,
+            "minimum": 0.0,
+            "title": "Warmup Epochs",
+            "type": "number"
+          },
+          "weight_decay": {
+            "default": 0.0005,
+            "maximum": 0.1,
+            "minimum": 0.0,
+            "title": "Weight Decay",
+            "type": "number"
+          }
+        },
+        "title": "TrainingOptions",
+        "type": "object"
+      },
+      "TrainingProgress": {
+        "properties": {
+          "epoch": {
+            "default": 0,
+            "title": "Epoch",
+            "type": "integer"
+          },
+          "epochs": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Epochs"
+          },
+          "eta_seconds": {
+            "anyOf": [
+              {
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Eta Seconds"
+          },
+          "phase": {
+            "enum": [
+              "preparing",
+              "learning",
+              "checking"
+            ],
+            "title": "Phase",
+            "type": "string"
+          },
+          "score": {
+            "anyOf": [
+              {
+                "type": "number"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Score"
+          }
+        },
+        "required": [
+          "phase"
+        ],
+        "title": "TrainingProgress",
         "type": "object"
       },
       "ValidationError": {

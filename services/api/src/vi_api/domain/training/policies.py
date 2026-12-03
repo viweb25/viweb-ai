@@ -110,6 +110,7 @@ def build_snapshot(
         "part_name": source.part_name,
         "photos": list(unique.values()),
         "options": options,
+        **({"capture_context": source.capture_context} if source.capture_context else {}),
     }
 
 

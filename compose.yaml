@@ -7,6 +7,10 @@ x-runtime: &runtime
     target: base
   init: true
   restart: unless-stopped
+x-inference-runtime: &inference-runtime
+  image: ${AI_RUNTIME_IMAGE:-vi-websync/inference:staging}
+  init: true
+  restart: unless-stopped
 services:
   postgres:
     image: postgres:16.8-alpine
@@ -57,6 +61,11 @@ services:
       INFERENCE_URL: http://ai-api:8001
       REDIS_CACHE_URL: redis://redis:6379/1
       VI_DEMO_IMAGE_DIR: ""
+      VI_TRAINING_IMAGE_DIR: /var/lib/viweb-demo/training
+      VI_TRAINING_RUN_DIR: /var/lib/viweb-training
+    volumes:
+      - inspection-images:/var/lib/viweb-demo
+      - training-runs:/var/lib/viweb-training:ro
     command: ["uvicorn", "vi_api.bootstrap:app", "--host", "0.0.0.0", "--port", "8000", "--forwarded-allow-ips", "${GATEWAY_IP:-172.30.85.2}"]
     networks:
       default: {}
@@ -98,20 +107,37 @@ services:
       redis: {condition: service_healthy}
 
   ai-api:
-    image: ${AI_RUNTIME_IMAGE:-vi-websync/inference:staging}
-    restart: unless-stopped
+    <<: *inference-runtime
     environment:
       VI_DEMO_OLLAMA_URL: ${VI_DEMO_OLLAMA_URL:-}
       VI_DEMO_VISION_MODEL: ${VI_DEMO_VISION_MODEL:-qwen2.5vl:3b}
       VI_YOLO_WEIGHTS: ${VI_YOLO_WEIGHTS:-}
+      VI_DETECTION_WEIGHTS: ${VI_DETECTION_WEIGHTS:-}
+      VI_TRAINING_RUN_DIR: /var/lib/viweb-training
+      VI_DEFECT_MODEL_DIR: /var/lib/viweb-defects
     volumes:
       - ${YOLO_MODEL_DIR:-yolo_models}:/models:ro
+      - training-runs:/var/lib/viweb-training:ro
+      - defect-models:/var/lib/viweb-defects
     command: ["uvicorn", "vi_inference.main:app", "--host", "0.0.0.0", "--port", "8001"]
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/live', timeout=3)"]
       interval: 10s
       timeout: 5s
       retries: 12
+
+  training-worker:
+    <<: *inference-runtime
+    command: ["python", "-m", "vi_inference.training_worker"]
+    environment:
+      DATABASE_URL: ${DATABASE_URL:?Set the runtime database URL}
+      VI_TRAINING_IMAGE_DIR: /var/lib/viweb-demo/training
+      VI_TRAINING_RUN_DIR: /var/lib/viweb-training
+    volumes:
+      - inspection-images:/var/lib/viweb-demo:ro
+      - training-runs:/var/lib/viweb-training
+    depends_on:
+      migrate: {condition: service_completed_successfully}
 
   ollama:
     image: ollama/ollama:0.16.3
@@ -133,3 +159,6 @@ volumes:
   tls:
   models:
   yolo_models:
+  inspection-images:
+  training-runs:
+  defect-models:

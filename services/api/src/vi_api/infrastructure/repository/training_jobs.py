@@ -22,7 +22,7 @@ class PostgresTrainingJobRepository:
         async with self.sessions.begin() as session:
             result = await session.execute(
                 text("""
-                    SELECT part_name, revision, classes FROM training_datasets
+                    SELECT part_name, revision, classes, capture_context FROM training_datasets
                     WHERE id = :id AND org_id = :org AND archived_at IS NULL FOR UPDATE
                 """),
                 ids,
@@ -34,7 +34,7 @@ class PostgresTrainingJobRepository:
                 raise Conflict("Open the latest saved version before training.", "stale_revision")
             active = await session.execute(
                 text(f"""
-                    SELECT {JOB_COLUMNS} FROM training_jobs j
+                    SELECT {JOB_COLUMNS}, j.snapshot -> 'options' AS options FROM training_jobs j
                     WHERE j.dataset_id = :id AND j.status IN ('queued', 'running')
                 """),
                 ids,

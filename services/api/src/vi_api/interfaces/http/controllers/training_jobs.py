@@ -65,9 +65,8 @@ async def download_checkpoint(
     variant: Literal["best", "last"] = "best",
 ):
     path = await service.checkpoint(member, dataset_id, job_id, variant)
-    return FileResponse(
-        path, filename=f"{variant}.pt", media_type="application/octet-stream", headers=NO_STORE
-    )
+    media_type = "application/zip" if path.suffix == ".zip" else "application/octet-stream"
+    return FileResponse(path, filename=path.name, media_type=media_type, headers=NO_STORE)
 
 
 @router.post("/{dataset_id}/jobs/{job_id}/preview")

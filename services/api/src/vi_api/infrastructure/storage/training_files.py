@@ -76,6 +76,9 @@ class LocalTrainingFileStore:
         if not self.run_root:
             return None
         run = self._run(org_id, job_id)
+        bundle = run / f"{variant}.zip"
+        if await to_thread.run_sync(bundle.is_file):
+            return bundle
         path = run / "best.pt" if variant == "best" else run / LAST_CHECKPOINT
         return path if await to_thread.run_sync(path.is_file) else None
 
@@ -124,16 +127,17 @@ def _read_progress(root: Path, epochs: int | None) -> TrainingProgress:
             for row in csv.DictReader(file, skipinitialspace=True):
                 try:
                     epoch = int(row["epoch"])
-                    score = float(row[SCORE_COLUMN])
                     elapsed = float(row["time"])
+                    score = float(row[SCORE_COLUMN]) if row.get(SCORE_COLUMN) else None
                 except (KeyError, TypeError, ValueError):
                     continue
-                if epoch < 1 or not math.isfinite(score) or not math.isfinite(elapsed):
+                if epoch < 1 or not math.isfinite(elapsed):
                     continue
                 if elapsed < 0:
                     continue
                 progress.epoch = epoch
-                progress.score = max(0, min(score, 1))
+                if score is not None and math.isfinite(score):
+                    progress.score = max(0, min(score, 1))
                 if epochs and epoch >= 2 and progress.phase != "checking":
                     progress.eta_seconds = int(max(0, epochs - epoch) * elapsed / epoch)
     except OSError:
