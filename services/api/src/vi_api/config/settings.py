@@ -15,6 +15,7 @@ class Settings(BaseSettings):
         default=2, ge=1, validation_alias="VI_MAX_ACTIVE_TRAININGS"
     )
     org_storage_limit_gib: float = Field(default=20, gt=0, validation_alias="VI_ORG_STORAGE_GIB")
+    api_docs: bool = Field(default=False, validation_alias="VI_API_DOCS")
     app_origin: str = "http://127.0.0.1:3000"
     smtp_host: str = ""
     smtp_port: int = 587
