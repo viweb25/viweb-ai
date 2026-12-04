@@ -50,7 +50,8 @@ class PostgresDatasetRepository:
                 return None
             rows = await session.execute(
                 text("""
-                    SELECT id, filename, media_type, digest, reviewed, boxes FROM training_photos
+                    SELECT id, filename, media_type, digest, reviewed, boxes, holdout
+                    FROM training_photos
                     WHERE dataset_id = :id ORDER BY position
                 """),
                 {"id": dataset_id},
@@ -98,6 +99,13 @@ class PostgresDatasetRepository:
                 raise Conflict(
                     "A newer saved version exists. Reopen the dataset first.", "stale_revision"
                 )
+            # Older clients omit the assignment when replacing a dataset's photo records.
+            previous_holdouts = set()
+            if any(photo.holdout is None for photo in draft.photos):
+                previous_holdouts = set(await session.scalars(
+                    text("SELECT id FROM training_photos WHERE dataset_id = :id AND holdout"),
+                    {"id": dataset_id},
+                ))
             await session.execute(
                 text("DELETE FROM training_photos WHERE dataset_id = :id"), {"id": dataset_id}
             )
@@ -106,9 +114,9 @@ class PostgresDatasetRepository:
                     text("""
                         INSERT INTO training_photos
                             (dataset_id, id, filename, media_type, digest, reviewed, boxes,
-                             position)
+                             position, holdout)
                         VALUES (:dataset_id, :id, :filename, :media_type, :digest,
-                            :reviewed, CAST(:boxes AS jsonb), :position)
+                            :reviewed, CAST(:boxes AS jsonb), :position, :holdout)
                     """),
                     [
                         {
@@ -120,6 +128,10 @@ class PostgresDatasetRepository:
                             "reviewed": photo.reviewed,
                             "boxes": json.dumps(photo.boxes),
                             "position": position,
+                            "holdout": (
+                                photo.holdout if photo.holdout is not None
+                                else photo.id in previous_holdouts
+                            ),
                         }
                         for position, photo in enumerate(draft.photos)
                     ],

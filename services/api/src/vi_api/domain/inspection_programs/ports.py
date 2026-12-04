@@ -18,7 +18,9 @@ from vi_api.domain.training.models import Photo
 class ProgramRepository(Protocol):
     async def list_for_org(self, org_id: UUID) -> list[ProgramSummary]: ...
 
-    async def create(self, org_id: UUID, dataset_id: UUID, name: str) -> Program:
+    async def create(
+        self, org_id: UUID, dataset_id: UUID, name: str, model_job_id: UUID | None = None
+    ) -> Program:
         """Raises NotFound when the dataset is not in the organisation."""
 
     async def get(self, org_id: UUID, program_id: UUID) -> Program | None: ...
@@ -40,7 +42,9 @@ class ProgramRepository(Protocol):
     async def archive(self, org_id: UUID, program_id: UUID) -> None:
         """Archive the program. Raises NotFound."""
 
-    async def dataset_context(self, org_id: UUID, dataset_id: UUID) -> DatasetContext | None: ...
+    async def dataset_context(
+        self, org_id: UUID, dataset_id: UUID, model_job_id: UUID | None = None
+    ) -> DatasetContext | None: ...
 
     async def is_completed_job(self, org_id: UUID, dataset_id: UUID, job_id: UUID) -> bool: ...
 

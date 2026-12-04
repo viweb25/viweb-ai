@@ -23,7 +23,8 @@ class PostgresTrainingJobRepository:
         async with self.sessions.begin() as session:
             result = await session.execute(
                 text("""
-                    SELECT part_name, revision, classes, capture_context FROM training_datasets
+                    SELECT part_name, revision, classes, capture_context, class_info
+                    FROM training_datasets
                     WHERE id = :id AND org_id = :org AND archived_at IS NULL FOR UPDATE
                 """),
                 ids,
@@ -67,7 +68,8 @@ class PostgresTrainingJobRepository:
                     )
             result = await session.execute(
                 text("""
-                    SELECT id, filename, digest, media_type, reviewed, boxes FROM training_photos
+                    SELECT id, filename, digest, media_type, reviewed, boxes, holdout
+                    FROM training_photos
                     WHERE dataset_id = :id ORDER BY position
                 """),
                 ids,

@@ -71,6 +71,7 @@ class ZoneBody(BaseModel):
 class CreateProgram(BaseModel):
     name: ProgramName
     dataset_id: UUID
+    model_job_id: UUID | None = None
 
 
 class SaveProgram(BaseModel):

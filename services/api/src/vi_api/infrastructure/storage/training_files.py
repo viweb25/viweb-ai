@@ -17,7 +17,7 @@ from uuid import UUID
 from anyio import to_thread
 
 from vi_api.domain.errors import Unavailable
-from vi_api.domain.training.models import PhotoFile, TrainingProgress
+from vi_api.domain.training.models import JsonObject, PhotoFile, TrainingProgress
 from vi_api.domain.training.ports import CheckpointVariant
 
 RESULTS_CSV = Path("object-detection") / "results.csv"
@@ -80,6 +80,12 @@ class LocalTrainingFileStore:
         if not self.run_root:
             return None
         return await to_thread.run_sync(_read_json, self._run(org_id, job_id) / "evaluation.json")
+
+    async def read_dataset_report(self, org_id: UUID, job_id: UUID) -> JsonObject | None:
+        if not self.run_root:
+            return None
+        path = self._run(org_id, job_id) / "dataset_report.json"
+        return await to_thread.run_sync(_read_json, path)
 
     async def checkpoint(
         self, org_id: UUID, job_id: UUID, variant: CheckpointVariant

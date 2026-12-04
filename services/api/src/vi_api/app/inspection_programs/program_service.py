@@ -1,4 +1,5 @@
 import json
+from dataclasses import replace
 from uuid import UUID
 
 from vi_api.domain.errors import Conflict, InvalidInput, NotFound, PermissionDenied
@@ -35,13 +36,15 @@ class ProgramService:
         return await self.programs.list_for_org(member.org_id)
 
     async def create(
-        self, member: Membership, dataset_id: UUID, name: str
+        self, member: Membership, dataset_id: UUID, name: str, model_job_id: UUID | None = None
     ) -> tuple[Program, DatasetContext]:
         """Create an empty program for a project; return it with the project's classes."""
         policies.require_editor(member)
         if not name.strip():
             raise InvalidInput("Give the program a name.", "invalid_program")
-        program = await self.programs.create(member.org_id, dataset_id, name.strip())
+        if model_job_id is not None:
+            await self._require_model(member, dataset_id, model_job_id)
+        program = await self.programs.create(member.org_id, dataset_id, name.strip(), model_job_id)
         return program, await self.classes(member, program)
 
     async def get(self, member: Membership, program_id: UUID) -> Program:
@@ -56,7 +59,9 @@ class ProgramService:
         return program, await self.classes(member, program)
 
     async def classes(self, member: Membership, program: Program) -> DatasetContext:
-        context = await self.programs.dataset_context(member.org_id, program.dataset_id)
+        context = await self.programs.dataset_context(
+            member.org_id, program.dataset_id, program.model_job_id
+        )
         if context is None:
             raise NotFound("The program's project no longer exists.", "dataset_not_found")
         return context
@@ -64,10 +69,10 @@ class ProgramService:
     async def save(self, member: Membership, program_id: UUID, draft: ProgramDraft) -> int:
         policies.require_editor(member)
         program = await self.get(member, program_id)
-        context = await self.classes(member, program)
-        policies.check_draft(draft, context.classes)
         if draft.model_job_id is not None:
             await self._require_model(member, program.dataset_id, draft.model_job_id)
+        context = await self.classes(member, replace(program, model_job_id=draft.model_job_id))
+        policies.check_draft(draft, context.classes)
         return await self.programs.save(member.org_id, program_id, draft)
 
     async def versions(self, member: Membership, program_id: UUID) -> list[int]:

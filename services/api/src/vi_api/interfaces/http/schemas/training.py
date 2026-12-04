@@ -41,6 +41,7 @@ class Photo(BaseModel):
     digest: Digest
     reviewed: bool
     boxes: list[Box] = Field(max_length=1000)
+    holdout: bool | None = None
 
 
 class ClassInfo(BaseModel):
@@ -82,6 +83,7 @@ class SaveDataset(BaseModel):
                     digest=photo.digest,
                     reviewed=photo.reviewed,
                     boxes=[box.model_dump(exclude_none=True) for box in photo.boxes],
+                    holdout=photo.holdout,
                 )
                 for photo in self.photos
             ],
@@ -196,6 +198,15 @@ class ReferenceView(BaseModel):
     counts: dict[str, int]
 
 
+class DatasetReport(BaseModel):
+    train_images: int = Field(ge=1)
+    validation_images: int = Field(ge=1)
+    test_images: int = Field(ge=0)
+    evaluation_source: Literal[
+        "reserved_test", "automatic_test", "validation", "synthetic_validation"
+    ]
+
+
 class TrainingJob(BaseModel):
     id: UUID
     dataset_revision: int
@@ -206,6 +217,9 @@ class TrainingJob(BaseModel):
     engine: Literal["yolo", "rtdetr"] = "yolo"
     reference_views: list[ReferenceView] = Field(default_factory=list)
     evaluation: dict[str, float] | None = None
+    dataset_report: DatasetReport | None = None
+    model_classes: list[str] | None = None
+    defect_classes: list[str] | None = None
     version_name: str = ""
     notes: str = ""
     progress: TrainingProgress | None = None

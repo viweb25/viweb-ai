@@ -172,7 +172,7 @@ class FakePrograms:
             return None
         return JOB, self.published
 
-    async def dataset_context(self, org_id, dataset_id):
+    async def dataset_context(self, org_id, dataset_id, model_job_id=None):
         return CONTEXT
 
     async def is_completed_job(self, org_id, dataset_id, job_id):

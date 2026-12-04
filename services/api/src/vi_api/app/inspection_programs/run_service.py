@@ -57,7 +57,9 @@ class RunService:
             if program.revision != draft_revision:
                 raise Conflict("Reopen the latest draft before testing.", "stale_revision")
             model_job_id = program.model_job_id
-            context = await self.programs.dataset_context(member.org_id, program.dataset_id)
+            context = await self.programs.dataset_context(
+                member.org_id, program.dataset_id, model_job_id
+            )
             if context is None:
                 raise NotFound("The program's project is unavailable.", "dataset_not_found")
             snapshot = program_snapshot(program, context)

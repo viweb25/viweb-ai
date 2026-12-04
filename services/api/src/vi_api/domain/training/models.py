@@ -40,6 +40,7 @@ class Photo:
     digest: str
     reviewed: bool
     boxes: list[JsonObject]
+    holdout: bool | None = None
 
 
 @dataclass(frozen=True)
@@ -78,6 +79,7 @@ class TrainingSource:
     revision: int
     classes: list[str]
     capture_context: dict[str, str] = field(default_factory=dict)
+    class_info: JsonObject = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -118,6 +120,9 @@ class JobView:
     engine: str = "yolo"
     reference_views: list[JsonObject] = field(default_factory=list)
     evaluation: dict[str, float] | None = None
+    dataset_report: JsonObject | None = None
+    model_classes: list[str] | None = None
+    defect_classes: list[str] | None = None
     version_name: str = ""
     notes: str = ""
     progress: TrainingProgress | None = None

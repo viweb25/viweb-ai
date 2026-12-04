@@ -77,30 +77,49 @@ def build_snapshot(
         previous = unique.setdefault(photo["digest"], photo)
         if previous["boxes"] != photo["boxes"]:
             raise InvalidInput("Identical photos have different labels. Check the boxes.")
+        if bool(previous.get("holdout")) != bool(photo.get("holdout")):
+            raise InvalidInput(
+                "An identical photo is assigned to both training and the reserved test set."
+            )
     if options and options.get("min_box_px"):
         minimum = options["min_box_px"] / options["imgsz"]
-        for photo in unique.values():
-            photo["boxes"] = [
+        for digest, photo in unique.items():
+            if photo.get("holdout"):
+                continue
+            boxes = [
                 box
                 for box in photo["boxes"]
                 if all(abs(box["start"][axis] - box["end"][axis]) >= minimum for axis in ("x", "y"))
             ]
+            unique[digest] = {**photo, "boxes": boxes}
+
+    training = [photo for photo in unique.values() if not photo.get("holdout")]
+    holdout = [photo for photo in unique.values() if photo.get("holdout")]
     one_shot = bool(options and options.get("one_shot"))
-    with_parts = sum(bool(photo["boxes"]) for photo in unique.values())
+    with_parts = sum(bool(photo["boxes"]) for photo in training)
     if one_shot:
         if with_parts < 1:
-            raise InvalidInput("Draw a box around the part on the photo before training.")
-        if len(unique) > ONE_SHOT_MAX_PHOTOS:
+            raise InvalidInput("Draw a box around the part on a training photo.")
+        if len(training) > ONE_SHOT_MAX_PHOTOS:
             raise InvalidInput(
-                f"Quick training uses up to {ONE_SHOT_MAX_PHOTOS} photos. Use standard training."
+                f"Quick training uses up to {ONE_SHOT_MAX_PHOTOS} training photos. "
+                "Use standard training for larger datasets."
             )
-    elif len(unique) < MIN_TRAINING_PHOTOS or with_parts < MIN_PHOTOS_WITH_PARTS:
-        raise InvalidInput("Add at least four different photos, with the part in two.")
+    elif len(training) < MIN_TRAINING_PHOTOS or with_parts < MIN_PHOTOS_WITH_PARTS:
+        raise InvalidInput("Add at least four different training photos, with the part in two.")
     coverage = Counter(
         label
-        for photo in unique.values()
+        for photo in training
         for label in {box.get("label") or source.part_name for box in photo["boxes"]}
     )
+    if holdout:
+        evaluation_labels = {
+            box.get("label") or source.part_name for photo in holdout for box in photo["boxes"]
+        }
+        if not evaluation_labels:
+            raise InvalidInput("Label at least one object in the reserved test photos.")
+        if evaluation_labels.difference(coverage):
+            raise InvalidInput("Each class in the reserved test set also needs training examples.")
     if source.classes and set(source.classes) != set(coverage):
         raise InvalidInput("Label examples of each project class before training.")
     if not one_shot and min(coverage.values()) < MIN_PHOTOS_PER_LABEL:
@@ -109,15 +128,34 @@ def build_snapshot(
         "org_id": str(org_id),
         "part_name": source.part_name,
         "photos": list(unique.values()),
+        "classes": sorted(coverage),
+        "defect_classes": sorted(
+            label for label in coverage
+            if (source.class_info.get(label) or {}).get("kind") == "defect"
+        ),
         "options": options,
         **({"capture_context": source.capture_context} if source.capture_context else {}),
     }
+
+
+def trained_classes(snapshot: JsonObject) -> list[str] | None:
+    """Return the checkpoint class list, including jobs queued before it was stored."""
+    if snapshot.get("classes"):
+        return snapshot["classes"]
+    labels = {
+        box.get("label") or snapshot["part_name"]
+        for photo in snapshot.get("photos", []) if not photo.get("holdout")
+        for box in photo["boxes"]
+    }
+    return sorted(labels) or None
 
 
 def reference_views(snapshot: JsonObject) -> list[JsonObject]:
     """One example photo per distinct combination of labelled parts."""
     views: dict[tuple, JsonObject] = {}
     for index, photo in enumerate(snapshot["photos"], start=1):
+        if photo.get("holdout"):
+            continue
         counts = Counter(box.get("label") or snapshot["part_name"] for box in photo["boxes"])
         if counts:
             views.setdefault(
@@ -157,6 +195,8 @@ def resolve_label_conflicts(snapshot, expected, detections):
     """Use matching good views to resolve competing labels on the same physical part."""
     references = {label: [] for label in expected}
     for photo in snapshot["photos"]:
+        if photo.get("holdout"):
+            continue
         boxes = [(box.get("label") or snapshot["part_name"], box) for box in photo["boxes"]]
         if Counter(label for label, _ in boxes) != expected:
             continue

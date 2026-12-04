@@ -50,7 +50,9 @@ async def list_programs(
 async def create_program(
     data: CreateProgram, member: OrgMember, service: Programs, _: BrowserOrigin
 ) -> ProgramResponse:
-    return ProgramResponse.build(*await service.create(member, data.dataset_id, data.name))
+    return ProgramResponse.build(*await service.create(
+        member, data.dataset_id, data.name, data.model_job_id
+    ))
 
 
 @router.get("/{program_id}")

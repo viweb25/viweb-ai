@@ -25,6 +25,7 @@ from vi_api.domain.inspection_programs.models import (
     Zone,
 )
 from vi_api.domain.training.models import Photo
+from vi_api.domain.training.policies import trained_classes
 
 PROGRAM_NOT_FOUND = "Inspection program not found"
 MAX_DATASET_PHOTOS = 200
@@ -84,17 +85,22 @@ class PostgresProgramRepository:
             )
             return [ProgramSummary(**row) for row in rows.mappings()]
 
-    async def create(self, org_id: UUID, dataset_id: UUID, name: str) -> Program:
+    async def create(
+        self, org_id: UUID, dataset_id: UUID, name: str, model_job_id: UUID | None = None
+    ) -> Program:
         async with self.sessions.begin() as session:
             program_id = await session.scalar(
                 text("""
-                    INSERT INTO inspection_programs (org_id, dataset_id, name)
-                    SELECT :org_id, d.id, :name FROM training_datasets d
+                    INSERT INTO inspection_programs (org_id, dataset_id, name, model_job_id)
+                    SELECT :org_id, d.id, :name, :model_job_id FROM training_datasets d
                     WHERE d.id = :dataset_id AND d.org_id = :org_id AND d.archived_at IS NULL
                     FOR SHARE
                     RETURNING id
                 """),
-                {"org_id": org_id, "dataset_id": dataset_id, "name": name},
+                {
+                    "org_id": org_id, "dataset_id": dataset_id, "name": name,
+                    "model_job_id": model_job_id,
+                },
             )
             if program_id is None:
                 raise NotFound("Project not found", "dataset_not_found")
@@ -258,25 +264,35 @@ class PostgresProgramRepository:
             if found is None:
                 raise NotFound(PROGRAM_NOT_FOUND, "program_not_found")
 
-    async def dataset_context(self, org_id: UUID, dataset_id: UUID) -> DatasetContext | None:
+    async def dataset_context(
+        self, org_id: UUID, dataset_id: UUID, model_job_id: UUID | None = None
+    ) -> DatasetContext | None:
         async with self.sessions() as session:
             result = await session.execute(
                 text("""
-                    SELECT part_name, classes, class_info FROM training_datasets
-                    WHERE id = :id AND org_id = :org_id AND archived_at IS NULL
+                    SELECT d.part_name, d.classes, d.class_info, j.snapshot
+                    FROM training_datasets d
+                    LEFT JOIN training_jobs j ON j.dataset_id = d.id AND j.id = :model_job_id
+                        AND j.status = 'succeeded'
+                    WHERE d.id = :id AND d.org_id = :org_id AND d.archived_at IS NULL
                 """),
-                {"id": dataset_id, "org_id": org_id},
+                {"id": dataset_id, "org_id": org_id, "model_job_id": model_job_id},
             )
             row = result.mappings().one_or_none()
         if row is None:
             return None
-        info = row["class_info"] or {}
+        model = row["snapshot"] or {}
+        classes = trained_classes(model) or list(row["classes"] or []) or [row["part_name"]]
+        defects = model.get("defect_classes")
+        if defects is None:
+            info = row["class_info"] or {}
+            defects = [
+                label for label in classes if (info.get(label) or {}).get("kind") == "defect"
+            ]
         return DatasetContext(
             part_name=row["part_name"],
-            classes=list(row["classes"] or []) or [row["part_name"]],
-            defect_classes=frozenset(
-                label for label, value in info.items() if (value or {}).get("kind") == "defect"
-            ),
+            classes=classes,
+            defect_classes=frozenset(defects),
         )
 
     async def is_completed_job(self, org_id: UUID, dataset_id: UUID, job_id: UUID) -> bool:

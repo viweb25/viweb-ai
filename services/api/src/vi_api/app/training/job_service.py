@@ -73,6 +73,7 @@ class TrainingJobService:
         )
         if view.status == "succeeded":
             view.evaluation = await self.files.read_evaluation(member.org_id, record.id)
+            view.dataset_report = await self.files.read_dataset_report(member.org_id, record.id)
         if view.status in {"running", "succeeded"}:
             view.progress = await self.files.read_progress(
                 member.org_id, record.id, options.get("epochs")
@@ -89,6 +90,9 @@ class TrainingJobService:
                     record,
                     reference_views=policies.reference_views(snapshot),
                     evaluation=await self.files.read_evaluation(member.org_id, record.id),
+                    dataset_report=await self.files.read_dataset_report(member.org_id, record.id),
+                    model_classes=policies.trained_classes(snapshot),
+                    defect_classes=snapshot.get("defect_classes"),
                     version_name=options.get("version_name", ""),
                     notes=options.get("notes", ""),
                 )

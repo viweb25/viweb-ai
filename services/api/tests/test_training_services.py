@@ -75,6 +75,9 @@ class FakeFiles:
     async def read_evaluation(self, org_id, job_id):
         return {"precision": 0.9}
 
+    async def read_dataset_report(self, org_id, job_id):
+        return None
+
     async def checkpoint(self, org_id, job_id, variant):
         return Path(f"/{variant}.pt") if self.present else None
 
@@ -269,11 +272,31 @@ def test_one_shot_snapshot_accepts_a_single_labelled_photo():
     with pytest.raises(InvalidInput, match="each project class"):
         policies.build_snapshot(ORG, replace(source, classes=["Cap", "Lid"]), single, one_shot)
     many = [photo_row(f"{index:064x}", [box()]) for index in range(21)]
-    with pytest.raises(InvalidInput, match="up to 20 photos"):
+    with pytest.raises(InvalidInput, match="up to 20 training photos"):
         policies.build_snapshot(ORG, source, many, one_shot)
     # Without one_shot the normal minimums still apply.
     with pytest.raises(InvalidInput, match="at least four"):
         policies.build_snapshot(ORG, source, single, {"one_shot": None})
+
+
+def test_reserved_photos_are_validated_separately_from_training_and_reference_views():
+    source = TrainingSource("Cap", 1, ["Cap"], class_info={"Cap": {"kind": "defect"}})
+    learning = photo_row("1" * 64, [box()])
+    test = {**photo_row("2" * 64, [box(), box(x=0.4)]), "holdout": True}
+    options = {"one_shot": {"samples": 20}}
+
+    snapshot = policies.build_snapshot(ORG, source, [learning, test], options)
+    assert snapshot["classes"] == snapshot["defect_classes"] == ["Cap"]
+    assert snapshot["photos"][1]["holdout"]
+    assert [view["id"] for view in policies.reference_views(snapshot)] == [learning["id"]]
+    with pytest.raises(InvalidInput, match="both training and the reserved test set"):
+        policies.build_snapshot(ORG, source, [learning, {**learning, "holdout": True}], options)
+    with pytest.raises(InvalidInput, match="a training photo"):
+        policies.build_snapshot(ORG, source, [test], options)
+    with pytest.raises(InvalidInput, match="also needs training examples"):
+        policies.build_snapshot(ORG, source, [learning, {**test, "boxes": [box("Lid")]}], options)
+    with pytest.raises(InvalidInput, match="at least one object"):
+        policies.build_snapshot(ORG, source, [learning, {**test, "boxes": []}], options)
 
 
 class FakeJobs:
