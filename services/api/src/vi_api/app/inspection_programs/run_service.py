@@ -47,6 +47,7 @@ class RunService:
     async def inspect(
         self, member: Membership, user_id: UUID, program_id: UUID, image: bytes,
         *, draft_revision: int | None = None, expected_revision: int | None = None,
+        camera: tuple[UUID, str] | None = None,
     ) -> Run:
         policies.require_inspector(member)
         program = await self.programs.get(member.org_id, program_id)
@@ -94,6 +95,8 @@ class RunService:
         )
 
         run_id = uuid4()
+        if camera:
+            snapshot = {**snapshot, "camera_id": str(camera[0]), "camera_name": camera[1]}
         run = Run(
             id=run_id,
             program_id=program.id,
