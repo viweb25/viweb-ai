@@ -5,6 +5,7 @@ from fastapi import FastAPI, Request
 
 from vi_api.container import get_settings
 from vi_api.interfaces.http.controllers.auth import router as auth_router
+from vi_api.interfaces.http.controllers.cameras import router as cameras_router
 from vi_api.interfaces.http.controllers.catalogue import router as catalogue_router
 from vi_api.interfaces.http.controllers.defect_check import router as defect_check_router
 from vi_api.interfaces.http.controllers.demo_examples import router as demo_examples_router
@@ -41,6 +42,7 @@ register_error_handlers(app)
 for router in (
     health_router,
     catalogue_router,
+    cameras_router,
     demo_examples_router,
     auth_router,
     inspection_router,
