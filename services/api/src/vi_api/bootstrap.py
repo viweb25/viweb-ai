@@ -14,6 +14,7 @@ from vi_api.interfaces.http.controllers.inspection import router as inspection_r
 from vi_api.interfaces.http.controllers.inspection_programs import router as programs_router
 from vi_api.interfaces.http.controllers.inspection_runs import router as runs_router
 from vi_api.interfaces.http.controllers.modules import router as modules_router
+from vi_api.interfaces.http.controllers.panels import router as panels_router
 from vi_api.interfaces.http.controllers.part_suggestions import router as part_suggestions_router
 from vi_api.interfaces.http.controllers.roi import router as roi_router
 from vi_api.interfaces.http.controllers.training_datasets import router as training_datasets_router
@@ -50,6 +51,7 @@ for router in (
     training_jobs_router,
     defect_check_router,
     part_suggestions_router,
+    panels_router,
     roi_router,
     workspaces_router,
     modules_router,

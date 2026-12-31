@@ -18,6 +18,7 @@ from vi_api.app.inspection.inspection_service import InspectionService
 from vi_api.app.inspection_programs.program_service import ProgramService
 from vi_api.app.inspection_programs.run_service import RunService
 from vi_api.app.modules.list_modules import ListModules
+from vi_api.app.panels import PanelService
 from vi_api.app.roi.service import RoiService
 from vi_api.app.training.dataset_service import DatasetService
 from vi_api.app.training.defect_check_service import DefectCheckService
@@ -44,10 +45,12 @@ from vi_api.infrastructure.repository.inspection_programs import (
     PostgresProgramRepository,
     PostgresRunRepository,
 )
+from vi_api.infrastructure.repository.panels import PostgresPanels
 from vi_api.infrastructure.repository.roi_configs import PostgresRoiRepository
 from vi_api.infrastructure.repository.training_datasets import PostgresDatasetRepository
 from vi_api.infrastructure.repository.training_jobs import PostgresTrainingJobRepository
 from vi_api.infrastructure.repository.workspaces import PostgresWorkspaceRepository
+from vi_api.infrastructure.storage.panel_photos import PanelPhotos
 from vi_api.infrastructure.storage.run_images import LocalRunImageStore
 from vi_api.infrastructure.storage.training_files import LocalTrainingFileStore
 from vi_api.interfaces.http.errors import ApiError, ErrorCode
@@ -201,3 +204,10 @@ def get_run_service(
 
 def get_list_modules() -> ListModules:
     return ListModules()
+
+
+def get_panel_service(settings: SettingsDependency, inference: InferenceClient) -> PanelService:
+    return PanelService(
+        PostgresPanels(Session), PanelPhotos(settings.training_image_dir),
+        int(settings.org_storage_limit_gib * 1024**3), inference,
+    )

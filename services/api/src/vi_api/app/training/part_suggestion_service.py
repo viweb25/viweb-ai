@@ -17,6 +17,10 @@ class PartSuggestionService:
         self.files = files
         self.suggester = suggester
 
+    async def suggest_image(self, member: Membership, image: bytes) -> bytes:
+        policies.require_editor(member)
+        return await self.suggester.suggest_parts(image, "image/jpeg")
+
     async def suggest(
         self,
         member: Membership,

@@ -1,5 +1,6 @@
 """HTTP client for the private inference service."""
 
+import base64
 import json
 from uuid import UUID
 
@@ -40,6 +41,21 @@ class HttpInferenceClient:
         if result.status_code not in (200, 422):
             raise inspection_unavailable()
         return InspectionResult(result.status_code, result.content)
+
+    async def scan_panel(self, org, panel, template, image):
+        payload = {
+            "org": str(org), "panel": str(panel), "overview": template["overview"],
+            "zones": template["zones"], "jpeg": base64.b64encode(image).decode("ascii"),
+        }
+        try:
+            async with httpx.AsyncClient(timeout=60, trust_env=False) as client:
+                response = await client.post(f"{self.base_url}/api/v1/panel-scan", json=payload)
+                if response.status_code == 422:
+                    raise InvalidInput("Frame could not be read. Retake a clear photo.")
+                response.raise_for_status()
+                return response.json()
+        except (httpx.HTTPError, ValueError) as exc:
+            raise Unavailable("Panel matching unavailable. Check the reference photos.") from exc
 
     async def detection_model(self) -> bytes:
         try:

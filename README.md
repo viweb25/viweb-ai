@@ -46,3 +46,40 @@ in the backend `.env`. Restart inference after replacing standalone weights.
 Use the `vision` Compose profile with the configured Ollama model for Qwen.
 Both gateways route JPEGs through the business API, which checks the session and origin
 before forwarding them to private inference.
+
+## Panel registration
+
+Requires the sibling database migration `0020`. The authenticated workspace
+endpoint `/api/v1/organisations/{org_id}/panels` lists templates. Editors POST a
+JPEG (up to 5 MiB) to `/{panel_id}/photos` and use the returned digest for the
+overview or a zone close-up. PUT `/{panel_id}` saves a complete template with
+version 0 on creation or the latest server version on edit. Conflicts return
+409. GET `/{panel_id}` loads the document, and GET `/{panel_id}/photos/{digest}`
+serves only photos referenced by the saved document.
+
+The design revision is a label. The numeric version prevents stale writes.
+Zones use normalized top-left x, y, width (w) and height (h) and unique names.
+Images use the existing workspace storage limit and training image volume,
+under `<org_id>/panels/<panel_id>/`. Unreferenced uploads remain on disk and
+count toward the quota. Back up the image volume together with PostgreSQL.
+
+Each zone accepts up to 200 component boxes (4,000 per panel). A box stores
+its UUID, name, normalized rectangle, integer quantity (1–999) and required
+flag. Its reference is the zone close-up if present, otherwise the corresponding
+overview crop. Existing templates load with empty component lists. The editor
+POSTs a JPEG to `/api/v1/organisations/{org_id}/panels/part-suggestions` for
+temporary proposals. Only reviewed boxes are included in the panel PUT.
+
+### Panel inspections
+
+POST a serial number as JSON to `/{panel_id}/scans` to start an inspection.
+GET the same path for the latest 100 sessions. Under `/{panel_id}/scans/{scan_id}`,
+POST JPEGs to `/frames`, optionally with `?retake={zone_id}` to replace one
+result. Unrecognized frames return guidance and leave coverage unchanged.
+POST `/finish` to lock the decision. GET the session and its `/photos/{digest}`
+for the report and evidence. A concurrent change returns HTTP 409.
+
+Mount the shared image volume read-only in inference so that the API training
+image directory is visible at `/var/lib/viweb-panel-images/training`. The private
+`/api/v1/panel-scan` endpoint aligns each frame against the saved reference
+images and checks required boxes on CPU.
