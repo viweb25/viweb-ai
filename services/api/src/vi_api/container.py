@@ -6,6 +6,7 @@ from typing import Annotated
 from fastapi import Depends
 from redis import Redis
 
+from vi_api.app.cameras import CameraService
 from vi_api.app.catalogue.get_function_templates import GetFunctionTemplates
 from vi_api.app.demo_examples.create_demo_example import CreateDemoExample
 from vi_api.app.demo_examples.get_demo_example_image import GetDemoExampleImage
@@ -38,6 +39,7 @@ from vi_api.infrastructure.identity.recovery_mail import SmtpAccountMail
 from vi_api.infrastructure.inference.client import HttpInferenceClient
 from vi_api.infrastructure.repository.account_links import PostgresAccountLinks
 from vi_api.infrastructure.repository.accounts import PostgresAccountRepository
+from vi_api.infrastructure.repository.cameras import PostgresCameras
 from vi_api.infrastructure.repository.catalogue import JsonCatalogueRepository
 from vi_api.infrastructure.repository.demo_examples import PostgresDemoExampleRepository
 from vi_api.infrastructure.repository.identity import PostgresIdentityRepository
@@ -204,6 +206,10 @@ def get_run_service(
 
 def get_list_modules() -> ListModules:
     return ListModules()
+
+
+def get_camera_service() -> CameraService:
+    return CameraService(PostgresCameras(Session))
 
 
 def get_panel_service(
