@@ -33,6 +33,26 @@ TESTED = """
 """
 
 
+RESOLUTION = """
+    id, zone_id, component_id, original_status, original_result, disposition, reason,
+    final_decision, reviewer_id, reviewer_name, reviewer_role, created_at
+"""
+
+
+async def read_scan(session, org, panel, scan, lock=""):
+    result = await session.execute(text(f"""
+        SELECT id, serial, template, results, started_at, finished_at, decision
+        FROM panel_scans WHERE org_id=:org AND panel_id=:panel AND id=:scan {lock}
+    """), dict(org=org, panel=panel, scan=scan))
+    row = result.mappings().first()
+    if not row:
+        raise NotFound("Inspection not found")
+    history = await session.execute(text(f"""
+        SELECT {RESOLUTION} FROM panel_scan_resolutions WHERE scan_id=:scan ORDER BY id
+    """), dict(scan=scan))
+    return {**row, "resolutions": [dict(item) for item in history.mappings()]}
+
+
 class PostgresPanels:
     def __init__(self, sessions: async_sessionmaker):
         self.sessions = sessions
@@ -122,21 +142,36 @@ class PostgresPanels:
         async with self.sessions() as session:
             result = await session.execute(text("""
                 SELECT id, serial, started_at, finished_at, decision,
-                       template->>'revision' AS revision FROM panel_scans
-                WHERE org_id=:org AND panel_id=:panel ORDER BY started_at DESC LIMIT 100
+                       template->>'revision' AS revision,
+                       COALESCE((SELECT r.final_decision FROM panel_scan_resolutions r
+                                 WHERE r.scan_id=s.id ORDER BY r.id DESC LIMIT 1),
+                                decision) AS final_decision
+                FROM panel_scans s WHERE org_id=:org AND panel_id=:panel
+                ORDER BY started_at DESC LIMIT 100
             """), dict(org=org, panel=panel))
             return [dict(row) for row in result.mappings()]
 
     async def scan(self, org, panel, scan):
         async with self.sessions() as session:
-            result = await session.execute(text("""
-                SELECT id, serial, template, results, started_at, finished_at, decision
-                FROM panel_scans WHERE org_id=:org AND panel_id=:panel AND id=:scan
-            """), dict(org=org, panel=panel, scan=scan))
-            row = result.mappings().first()
-            if not row:
-                raise NotFound("Inspection not found")
-            return dict(row)
+            return await read_scan(session, org, panel, scan)
+
+    async def resolve(self, org, panel, scan, decide):
+        """Append the entry built by `decide` while the inspection is locked."""
+        async with self.sessions.begin() as session:
+            entry = decide(await read_scan(session, org, panel, scan, "FOR UPDATE"))
+            values = {**entry, "original_result": json.dumps(entry["original_result"])}
+            result = await session.execute(text(f"""
+                INSERT INTO panel_scan_resolutions (
+                    org_id, panel_id, scan_id, zone_id, component_id, original_status,
+                    original_result, disposition, reason, final_decision,
+                    reviewer_id, reviewer_name, reviewer_role
+                ) VALUES (
+                    :org, :panel, :scan, :zone_id, :component_id, :original_status,
+                    CAST(:original_result AS jsonb), :disposition, :reason, :final_decision,
+                    :reviewer_id, :reviewer_name, :reviewer_role
+                ) RETURNING {RESOLUTION}
+            """), dict(values, org=org, panel=panel, scan=scan))
+            return dict(result.mappings().one())
 
     async def update_scan(self, org, panel, scan, prior, results, decision=None):
         async with self.sessions.begin() as session:

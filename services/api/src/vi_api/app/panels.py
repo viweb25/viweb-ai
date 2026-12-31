@@ -5,6 +5,7 @@ from hashlib import sha256
 from pathlib import Path
 from uuid import UUID
 
+from vi_api.app.panel_review import final_decision, resolve, verdict
 from vi_api.app.zone_detection import combine_checks
 from vi_api.domain.errors import (
     Conflict,
@@ -109,7 +110,22 @@ class PanelService:
         return await self.panels.history(member.org_id, panel)
 
     async def scan(self, member, panel, scan):
-        return await self.panels.scan(member.org_id, panel, scan)
+        run = await self.panels.scan(member.org_id, panel, scan)
+        return {**run, "final_decision": final_decision(run)}
+
+    async def resolutions(self, member, panel, scan):
+        return (await self.scan(member, panel, scan))["resolutions"]
+
+    async def resolve(self, member, user, panel, scan, request: dict):
+        """Record an engineer's decision without touching the automated result or setup."""
+        if member.role not in {"admin", "owner"}:
+            raise PermissionDenied("Only an engineer can resolve a review.")
+        name = user.display_name or user.email or str(user.id)
+        reviewer = dict(reviewer_id=user.id, reviewer_name=name, reviewer_role=member.role)
+        return await self.panels.resolve(
+            member.org_id, panel, scan,
+            lambda run: {**resolve(run, request), **reviewer},
+        )
 
     async def frame(self, member, panel, scan, image, retake):
         require_editor(member)
@@ -172,11 +188,3 @@ class PanelService:
         if digest not in allowed or not await self.photos.available(member.org_id, panel, [digest]):
             raise NotFound("Inspection photo not found")
         return self.photos.path(member.org_id, panel, digest)
-
-
-def verdict(statuses):
-    if "FAIL" in statuses:
-        return "FAIL"
-    if statuses and all(s == "PASS" for s in statuses):
-        return "PASS"
-    return "REVIEW"

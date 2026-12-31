@@ -49,7 +49,7 @@ before forwarding them to private inference.
 
 ## Panel registration
 
-Requires the sibling database migration `0020`. The authenticated workspace
+Requires the sibling database migration `0021`. The authenticated workspace
 endpoint `/api/v1/organisations/{org_id}/panels` lists templates. Editors POST a
 JPEG (up to 5 MiB) to `/{panel_id}/photos` and use the returned digest for the
 overview or a zone close-up. PUT `/{panel_id}` saves a complete template with
@@ -78,6 +78,9 @@ POST JPEGs to `/frames`, optionally with `?retake={zone_id}` to replace one
 result. Unrecognized frames return guidance and leave coverage unchanged.
 POST `/finish` to lock the decision. GET the session and its `/photos/{digest}`
 for the report and evidence. A concurrent change returns HTTP 409.
+
+Engineers can resolve `REVIEW` results without changing the automated result. See
+[the review API](docs/panel-review-api.md).
 
 Mount the shared image volume read-only in inference so that the API training
 image directory is visible at `/var/lib/viweb-panel-images/training`. The private

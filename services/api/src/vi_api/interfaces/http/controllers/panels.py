@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, Depends, Request, Response
@@ -8,7 +8,11 @@ from pydantic import BaseModel, ConfigDict, Field, model_validator
 from vi_api.app.panels import PanelService
 from vi_api.app.training.part_suggestion_service import PartSuggestionService
 from vi_api.container import get_panel_service, get_part_suggestion_service
-from vi_api.interfaces.http.dependencies.identity import BrowserOrigin, OrgMember
+from vi_api.interfaces.http.dependencies.identity import (
+    BrowserOrigin,
+    CurrentUserDependency,
+    OrgMember,
+)
 from vi_api.interfaces.http.validation import read_jpeg
 
 router = APIRouter(prefix="/api/v1/organisations/{org_id}/panels", tags=["Panels"])
@@ -186,6 +190,31 @@ async def finish(
     panel_id: UUID, scan_id: UUID, member: OrgMember, service: Panels, _: BrowserOrigin
 ):
     return await service.finish(member, panel_id, scan_id)
+
+
+class Resolution(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
+    zone_id: UUID
+    component_id: UUID | None = None
+    disposition: Literal["PASS", "FAIL"]
+    reason: str = Field(min_length=3, max_length=1000)
+
+
+@router.post("/{panel_id}/scans/{scan_id}/resolutions", status_code=201)
+async def resolve_review(
+    panel_id: UUID, scan_id: UUID, data: Resolution, member: OrgMember,
+    user: CurrentUserDependency, service: Panels, _: BrowserOrigin,
+):
+    """Record an engineer's decision on one REVIEW result. It cannot be edited or deleted."""
+    return await service.resolve(member, user, panel_id, scan_id, data.model_dump())
+
+
+@router.get("/{panel_id}/scans/{scan_id}/resolutions")
+async def resolutions(
+    panel_id: UUID, scan_id: UUID, member: OrgMember, service: Panels, response: Response,
+):
+    response.headers.update(NO_STORE)
+    return await service.resolutions(member, panel_id, scan_id)
 
 
 @router.get("/{panel_id}/scans/{scan_id}/photos/{digest}")
