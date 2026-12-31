@@ -121,6 +121,7 @@ class JobView:
     reference_views: list[JsonObject] = field(default_factory=list)
     evaluation: dict[str, float] | None = None
     dataset_report: JsonObject | None = None
+    one_shot: bool = False
     model_classes: list[str] | None = None
     defect_classes: list[str] | None = None
     version_name: str = ""
@@ -140,5 +141,6 @@ class JobView:
             created_at=record.created_at,
             finished_at=record.finished_at,
             engine=options.get("engine", "yolo"),
+            one_shot=bool(options.get("one_shot")),
             **extra,
         )

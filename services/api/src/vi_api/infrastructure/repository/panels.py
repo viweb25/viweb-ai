@@ -9,32 +9,84 @@ from sqlalchemy.ext.asyncio import async_sessionmaker
 from vi_api.domain.errors import Conflict, NotFound
 
 
+async def lock_projects(session, org, document):
+    """Keep referenced projects available through the template or scan write."""
+    projects = {UUID(z["training"]["dataset"]) for z in document["zones"] if z.get("training")}
+    if not projects:
+        return
+    rows = await session.scalars(text("""
+        SELECT id FROM training_datasets
+        WHERE org_id=:org AND archived_at IS NULL AND id = ANY(CAST(:ids AS uuid[]))
+        ORDER BY id FOR SHARE
+    """), {"org": org, "ids": list(projects)})
+    if set(rows) != projects:
+        raise NotFound("Training project unavailable. Check the linked zones.")
+
+
+# A passing report belongs to the exact saved version that was inspected.
+TESTED = """
+    EXISTS (
+        SELECT 1 FROM panel_scans s
+        WHERE s.org_id=p.org_id AND s.panel_id=p.id AND s.decision='PASS'
+          AND s.template->>'version'=CAST(p.version AS text)
+    )
+"""
+
+
 class PostgresPanels:
     def __init__(self, sessions: async_sessionmaker):
         self.sessions = sessions
 
     async def summaries(self, org: UUID) -> list[dict]:
         async with self.sessions() as session:
-            rows = await session.execute(text("""
-                SELECT id, updated_at, document->>'name' AS name,
+            rows = await session.execute(text(f"""
+                SELECT id, updated_at, {TESTED} AS tested,
+                       COALESCE((document->>'active')::boolean, false) AS active,
+                       (SELECT count(*) FROM jsonb_array_elements(document->'zones') z
+                        WHERE EXISTS (
+                            SELECT FROM jsonb_array_elements(z->'components') c
+                            WHERE (c->>'required')::boolean
+                        ) AND NOT EXISTS (
+                            SELECT FROM jsonb_array_elements(z->'components') c
+                            WHERE (c->>'required')::boolean AND (c->>'quantity')::int != 1
+                        )) AS marked,
+                       (SELECT count(*) FROM jsonb_array_elements(document->'zones') z
+                        WHERE z->'training'->>'job' IS NOT NULL
+                           OR (z->>'reference_only')::boolean) AS configured,
+                       (SELECT jsonb_agg(z->'training'->>'dataset')
+                        FROM jsonb_array_elements(document->'zones') z
+                        WHERE z->'training'->>'dataset' IS NOT NULL) AS datasets,
+                       document->>'name' AS name,
                        document->>'customer' AS customer, document->>'model' AS model,
                        document->>'revision' AS revision, document->>'overview' AS overview,
                        jsonb_array_length(document->'zones') AS zones,
                        (SELECT count(*) FROM jsonb_array_elements(document->'zones') z
                         WHERE z->>'photo' IS NOT NULL) AS captured
-                FROM panel_templates WHERE org_id=:org ORDER BY updated_at DESC
+                FROM panel_templates p WHERE org_id=:org ORDER BY updated_at DESC
             """), {"org": org})
+            return [dict(row) for row in rows.mappings()]
+
+    async def training_links(self, org: UUID, dataset: UUID) -> list[dict]:
+        async with self.sessions() as session:
+            rows = await session.execute(text("""
+                SELECT p.id AS panel, p.document->>'name' AS name,
+                       z->>'id' AS zone, z->>'name' AS zone_name
+                FROM panel_templates p, jsonb_array_elements(p.document->'zones') z
+                WHERE p.org_id=:org AND z->'training'->>'dataset'=:dataset
+                ORDER BY p.updated_at DESC, zone_name
+            """), {"org": org, "dataset": str(dataset)})
             return [dict(row) for row in rows.mappings()]
 
     async def load(self, org: UUID, panel: UUID) -> dict:
         async with self.sessions() as session:
-            result = await session.execute(text("""
-                SELECT version, document FROM panel_templates WHERE org_id=:org AND id=:id
+            result = await session.execute(text(f"""
+                SELECT version, document, {TESTED} AS tested
+                FROM panel_templates p WHERE org_id=:org AND id=:id
             """), {"org": org, "id": panel})
             row = result.first()
             if row is None:
                 raise NotFound("Panel not found")
-            return {**row.document, "version": row.version}
+            return {**row.document, "version": row.version, "tested": row.tested}
 
     async def save(self, org: UUID, panel: UUID, version: int, document: dict) -> int:
         if version == 0:
@@ -50,6 +102,7 @@ class PostgresPanels:
                 WHERE org_id=:org AND id=:id AND version=:version RETURNING version
             """
         async with self.sessions.begin() as session:
+            await lock_projects(session, org, document)
             saved = await session.scalar(text(query), {
                 "org": org, "id": panel, "doc": json.dumps(document), "version": version,
             })
@@ -59,6 +112,7 @@ class PostgresPanels:
 
     async def start_scan(self, org, panel, serial, template):
         async with self.sessions.begin() as session:
+            await lock_projects(session, org, template)
             return await session.scalar(text("""
                 INSERT INTO panel_scans (org_id,panel_id,serial,template)
                 VALUES (:org,:panel,:serial,CAST(:template AS jsonb)) RETURNING id

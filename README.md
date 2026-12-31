@@ -83,3 +83,21 @@ Mount the shared image volume read-only in inference so that the API training
 image directory is visible at `/var/lib/viweb-panel-images/training`. The private
 `/api/v1/panel-scan` endpoint aligns each frame against the saved reference
 images and checks required boxes on CPU.
+
+Each zone can store an optional `training` object with a training dataset UUID
+in `dataset`, a completed job UUID in `job` (null for reference only) and
+`confidence` from 0.01 to 1 (default 0.5). GET `/training-links/{dataset_id}`
+under the panels endpoint lists linked zones in the current workspace.
+The server checks workspace ownership, the checkpoint and required class names
+when saving a model and starting an inspection. Quick demo models are ineligible.
+Existing templates remain valid without a migration.
+
+The scan snapshot pins the model and confidence per zone. The API sends the
+aligned evidence JPEG to the existing trained model preview endpoint. Run the
+inference service with detector dependencies and the shared training runs
+volume. A detector outage leaves the zone unrecorded for retry. Reports retain
+the normalized detections and reference status even if the project is later
+archived.
+
+Archiving a project returns HTTP 409 while a panel links to it or an unfinished
+scan uses its model. Finish those scans and unlink the project before archiving.

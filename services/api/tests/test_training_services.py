@@ -474,3 +474,10 @@ def test_http_reports_training_limit(client, monkeypatch):
     response = client.post(url, headers={"Origin": ORIGIN}, json={"revision": 2})
     assert response.status_code == 409
     assert response.json()["error"]["code"] == "training_limit_reached"
+
+
+def test_panel_picker_can_distinguish_quick_demo_models():
+    snapshot = dict(SNAPSHOT, options={"one_shot": {"samples": 300}})
+    service = TrainingJobService(FakeJobs(snapshot=snapshot), FakeFiles(), FakePreview())
+    assert run(service.completed(OPERATOR, uuid4()))[0].one_shot
+    assert not run(service.latest(OPERATOR, uuid4())).one_shot

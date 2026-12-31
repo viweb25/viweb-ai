@@ -2,7 +2,7 @@ import json
 from pathlib import Path
 from uuid import UUID
 
-from vi_api.domain.errors import Conflict, NotFound
+from vi_api.domain.errors import Conflict, InvalidInput, NotFound
 from vi_api.domain.identity.models import Membership
 from vi_api.domain.training import policies
 from vi_api.domain.training.models import JobView, JsonObject
@@ -98,6 +98,12 @@ class TrainingJobService:
                 )
             )
         return views
+
+    async def panel_classes(self, member: Membership, dataset_id: UUID, job_id: UUID) -> set[str]:
+        snapshot = await self._completed_snapshot(member, dataset_id, job_id)
+        if (snapshot.get("options") or {}).get("one_shot"):
+            raise InvalidInput("Choose a model trained with multiple real photos.")
+        return set(policies.trained_classes(snapshot) or [])
 
     async def checkpoint(
         self, member: Membership, dataset_id: UUID, job_id: UUID, variant: CheckpointVariant

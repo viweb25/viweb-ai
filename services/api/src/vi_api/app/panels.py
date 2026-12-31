@@ -1,12 +1,26 @@
 import base64
+import json
 from datetime import UTC, datetime
 from hashlib import sha256
 from pathlib import Path
 from uuid import UUID
 
-from vi_api.domain.errors import Conflict, InvalidInput, NotFound, PayloadTooLarge, Unavailable
+from vi_api.app.zone_detection import combine_checks
+from vi_api.domain.errors import (
+    Conflict,
+    InvalidInput,
+    NotFound,
+    PayloadTooLarge,
+    PermissionDenied,
+    Unavailable,
+)
 from vi_api.domain.identity.models import Membership
 from vi_api.domain.training.policies import require_editor
+
+
+def require_setup(member: Membership):
+    if member.role not in {"admin", "owner"}:
+        raise PermissionDenied("Ask a workspace owner or admin to configure this inspection.")
 
 
 def references(document: dict) -> set[str]:
@@ -14,11 +28,32 @@ def references(document: dict) -> set[str]:
 
 
 class PanelService:
-    def __init__(self, panels, photos, limit: int, inference=None):
+    def __init__(self, panels, photos, limit: int, inference=None, jobs=None):
         self.panels = panels
         self.photos = photos
         self.limit = limit
         self.inference = inference
+        self.jobs = jobs
+
+    async def training_links(self, member, dataset):
+        return await self.panels.training_links(member.org_id, dataset)
+
+    async def validate_training(self, member, document):
+        models = {}
+        for zone in document["zones"]:
+            link = zone.get("training")
+            if not link or not link.get("job"):
+                continue
+            key = UUID(link["dataset"]), UUID(link["job"])
+            if key not in models:
+                models[key] = await self.jobs.panel_classes(member, *key)
+            parts = [p for p in zone["components"] if p["required"]]
+            if not parts or any(p["quantity"] != 1 for p in parts):
+                raise InvalidInput(f'{zone["name"]} needs one required box per component.')
+            missing = {p["name"] for p in parts} - models[key]
+            if missing:
+                names = ", ".join(sorted(missing))
+                raise InvalidInput(f'{zone["name"]} model lacks required classes · {names}')
 
     async def summaries(self, member: Membership):
         return await self.panels.summaries(member.org_id)
@@ -34,9 +69,22 @@ class PanelService:
         return digest
 
     async def save(self, member: Membership, panel: UUID, version: int, document: dict):
-        require_editor(member)
+        require_setup(member)
         if not await self.photos.available(member.org_id, panel, references(document)):
             raise InvalidInput("A panel photo is missing. Upload it again.", "photo_missing")
+        await self.validate_training(member, document)
+        return await self.panels.save(member.org_id, panel, version, document)
+
+    async def activate(self, member, panel, version):
+        require_setup(member)
+        template = await self.load(member, panel)
+        if template["version"] != version or template.get("active"):
+            raise Conflict("Panel changed. Reload the setup before activating.")
+        if not template.get("tested"):
+            raise InvalidInput("Finish a passing test on this version before activation.")
+        await self.validate_training(member, template)
+        document = {k: v for k, v in template.items() if k not in ("version", "tested")}
+        document["active"] = True
         return await self.panels.save(member.org_id, panel, version, document)
 
     async def photo(self, member: Membership, panel: UUID, digest: str) -> Path:
@@ -50,8 +98,11 @@ class PanelService:
     async def start(self, member, panel, serial):
         require_editor(member)
         template = await self.load(member, panel)
+        if member.role == "operator" and not template.get("active"):
+            raise PermissionDenied("This panel is still in setup. Ask an engineer to activate it.")
         if not template["zones"]:
             raise InvalidInput("Register at least one zone first.")
+        await self.validate_training(member, template)
         return await self.panels.start_scan(member.org_id, panel, serial, template)
 
     async def history(self, member, panel):
@@ -63,6 +114,8 @@ class PanelService:
     async def frame(self, member, panel, scan, image, retake):
         require_editor(member)
         run = await self.scan(member, panel, scan)
+        if member.role == "operator" and not run["template"].get("active"):
+            raise PermissionDenied("Only engineers can test a draft inspection.")
         if run["decision"]:
             raise Conflict("Inspection already finished.")
         template = run["template"]
@@ -82,16 +135,29 @@ class PanelService:
         checks = result["checks"]
         if {p["id"] for p in checks} != expected or len(checks) != len(expected):
             raise Unavailable("Incomplete component results. Please retry.")
+        aligned = base64.b64decode(result["image"], validate=True)
+        link = zone.get("training") or {}
+        evidence = {}
+        if link.get("job"):
+            raw = await self.jobs.preview(
+                member, UUID(link["dataset"]), UUID(link["job"]), aligned,
+                link["confidence"], check=False, reference=None,
+            )
+            detections = json.loads(raw)
+            checks = combine_checks(zone["components"], checks, detections)
+            evidence = {"detections": detections}
         status = verdict([p["status"] for p in checks])
-        digest = await self.upload(member, panel, base64.b64decode(result["image"], validate=True))
+        digest = await self.upload(member, panel, aligned)
         record = dict(status=status, checks=checks, image=digest,
-                      captured=datetime.now(UTC).isoformat(), inliers=result["inliers"])
+                      captured=datetime.now(UTC).isoformat(), inliers=result["inliers"], **evidence)
         await self.panels.update_scan(member.org_id, panel, scan, prior, {**prior, key: record})
         return {"zone": key, "result": record}
 
     async def finish(self, member, panel, scan):
         require_editor(member)
         run = await self.scan(member, panel, scan)
+        if member.role == "operator" and not run["template"].get("active"):
+            raise PermissionDenied("Only engineers can test a draft inspection.")
         if not run["decision"]:
             results = run["results"]
             statuses = [results.get(z["id"], {}).get("status") for z in run["template"]["zones"]]

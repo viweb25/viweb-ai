@@ -218,6 +218,7 @@ class TrainingJob(BaseModel):
     reference_views: list[ReferenceView] = Field(default_factory=list)
     evaluation: dict[str, float] | None = None
     dataset_report: DatasetReport | None = None
+    one_shot: bool = False
     model_classes: list[str] | None = None
     defect_classes: list[str] | None = None
     version_name: str = ""

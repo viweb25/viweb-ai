@@ -40,7 +40,16 @@ class Component(Rectangle):
     required: bool = Field(default=True, strict=True)
 
 
+class ZoneTraining(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    dataset: UUID
+    job: UUID | None = None
+    confidence: float = Field(default=0.5, ge=0.01, le=1, allow_inf_nan=False)
+
+
 class Zone(Rectangle):
+    reference_only: bool = False
+    training: ZoneTraining | None = None
     photo: Digest | None = None
     components: list[Component] = Field(default_factory=list, max_length=200)
 
@@ -52,6 +61,8 @@ class Zone(Rectangle):
 
 
 class Panel(BaseModel):
+    active: bool = False
+    tested: bool = False
     model_config = ConfigDict(str_strip_whitespace=True, extra="forbid")
     version: int = Field(ge=0, le=2147483646)
     name: Name
@@ -80,6 +91,14 @@ async def list_panels(member: OrgMember, service: Panels, response: Response) ->
     return await service.summaries(member)
 
 
+@router.get("/training-links/{dataset_id}")
+async def training_links(
+    dataset_id: UUID, member: OrgMember, service: Panels, response: Response
+) -> list[dict]:
+    response.headers.update(NO_STORE)
+    return await service.training_links(member, dataset_id)
+
+
 @router.get("/{panel_id}")
 async def load_panel(
     panel_id: UUID, member: OrgMember, service: Panels, response: Response
@@ -92,8 +111,15 @@ async def load_panel(
 async def save_panel(
     panel_id: UUID, data: Panel, member: OrgMember, service: Panels, _: BrowserOrigin
 ):
-    document = data.model_dump(mode="json", exclude={"version"})
+    document = data.model_dump(mode="json", exclude={"version", "active", "tested"})
     return {"version": await service.save(member, panel_id, data.version, document)}
+
+
+@router.post("/{panel_id}/activate")
+async def activate(
+    panel_id: UUID, version: int, member: OrgMember, service: Panels, _: BrowserOrigin
+):
+    return {"version": await service.activate(member, panel_id, version)}
 
 
 @router.post("/{panel_id}/photos")

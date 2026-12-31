@@ -148,6 +148,25 @@ class PostgresDatasetRepository:
             )
             if dataset is None:
                 raise NotFound(DATASET_NOT_FOUND, "dataset_not_found")
+            linked = await session.scalar(
+                text("""
+                    SELECT EXISTS (
+                        SELECT FROM panel_templates p, jsonb_array_elements(p.document->'zones') z
+                        WHERE p.org_id=:org AND z->'training'->>'dataset'=:project
+                    ) OR EXISTS (
+                        SELECT FROM panel_scans s, jsonb_array_elements(s.template->'zones') z
+                        WHERE s.org_id=:org AND s.decision IS NULL
+                          AND z->'training'->>'dataset'=:project
+                          AND z->'training'->>'job' IS NOT NULL
+                    )
+                """),
+                {"org": org_id, "project": str(dataset_id)},
+            )
+            if linked:
+                raise Conflict(
+                    "Unlink this project from panel zones and finish active inspections first.",
+                    "panel_project_in_use",
+                )
             active = await session.scalar(
                 text("""
                     SELECT 1 FROM training_jobs WHERE dataset_id = :id

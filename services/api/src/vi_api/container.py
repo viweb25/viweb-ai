@@ -206,8 +206,11 @@ def get_list_modules() -> ListModules:
     return ListModules()
 
 
-def get_panel_service(settings: SettingsDependency, inference: InferenceClient) -> PanelService:
+def get_panel_service(
+    settings: SettingsDependency, inference: InferenceClient,
+    jobs: Annotated[TrainingJobService, Depends(get_training_job_service)],
+) -> PanelService:
     return PanelService(
         PostgresPanels(Session), PanelPhotos(settings.training_image_dir),
-        int(settings.org_storage_limit_gib * 1024**3), inference,
+        int(settings.org_storage_limit_gib * 1024**3), inference, jobs,
     )
